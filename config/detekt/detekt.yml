@@ -1,0 +1,17 @@
+# detekt configuration, applied on top of detekt's default config
+# (--build-upon-default-config). Pre-existing findings live in baseline.xml;
+# anything new fails CI. See docs/CI.md.
+
+style:
+  # A game is full of tuning constants and coordinates; this rule is noise here.
+  MagicNumber:
+    active: false
+  # Line length is owned by ktlint (.editorconfig max_line_length).
+  MaxLineLength:
+    active: false
+
+complexity:
+  # Rendering / game-loop code legitimately has many small helpers.
+  TooManyFunctions:
+    thresholdInFiles: 40
+    thresholdInClasses: 40
