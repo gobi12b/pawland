@@ -32,7 +32,7 @@ object Msg {
 
     const val PORT = 47777
     const val SERVICE_TYPE = "_pawland._tcp."
-    const val PROTOCOL_VERSION = 8
+    const val PROTOCOL_VERSION = 9
 
     fun frame(type: Int, body: (DataOutputStream) -> Unit = {}): ByteArray {
         val payload = ByteArrayOutputStream(256)
@@ -81,6 +81,9 @@ object Wire {
             o.writeBoolean(p.sliding)
             o.writeFloat(p.respawn)
             o.writeFloat(p.protect)
+            o.writeFloat(p.zoom)
+            o.writeFloat(p.bubble)
+            o.writeBoolean(p.golden)
             o.writeShort(p.kills)
             o.writeInt(p.cells)
             o.writeUTF(p.lastKiller)
@@ -107,7 +110,14 @@ object Wire {
         o.writeByte(e.fx.size)
         for (f in e.fx) { o.writeInt(f.seq); o.writeByte(f.type); o.writeFloat(f.x); o.writeFloat(f.y); o.writeByte(f.who); o.writeInt(f.value); o.writeFloat(f.age) }
         o.writeByte(e.balls.size)
-        for (b in e.balls) { o.writeFloat(b.x); o.writeFloat(b.y); o.writeFloat(b.age) }
+        for (b in e.balls) { o.writeFloat(b.x); o.writeFloat(b.y); o.writeFloat(b.age); o.writeByte(b.type) }
+        o.writeByte(e.yarns.size)
+        for (y in e.yarns) {
+            o.writeByte(y.owner); o.writeFloat(y.x); o.writeFloat(y.y); o.writeFloat(y.angle); o.writeBoolean(y.rolling)
+            val from = maxOf(0, y.n / 2 - 120) // the most recent 120 points are plenty to draw
+            o.writeShort(y.n / 2 - from)
+            for (k in from until y.n / 2) { o.writeFloat(y.pts[2 * k]); o.writeFloat(y.pts[2 * k + 1]) }
+        }
     }
 
     fun read(e: Engine, i: DataInputStream) {
@@ -137,6 +147,9 @@ object Wire {
             p.sliding = i.readBoolean()
             p.respawn = i.readFloat()
             p.protect = i.readFloat()
+            p.zoom = i.readFloat()
+            p.bubble = i.readFloat()
+            p.golden = i.readBoolean()
             p.kills = i.readShort().toInt()
             p.cells = i.readInt()
             p.lastKiller = i.readUTF()
@@ -173,7 +186,14 @@ object Wire {
         }
         e.fxSeq = e.fx.lastOrNull()?.seq ?: e.fxSeq
         e.balls.clear()
-        repeat(i.readUnsignedByte()) { e.balls.add(Ball(i.readFloat(), i.readFloat(), i.readFloat())) }
+        repeat(i.readUnsignedByte()) { e.balls.add(Ball(i.readFloat(), i.readFloat(), i.readFloat(), i.readUnsignedByte())) }
+        e.yarns.clear()
+        repeat(i.readUnsignedByte()) {
+            val y = Yarn(i.readUnsignedByte(), i.readFloat(), i.readFloat(), i.readFloat())
+            y.rolling = i.readBoolean()
+            repeat(i.readUnsignedShort()) { y.add(i.readFloat(), i.readFloat()) }
+            e.yarns.add(y)
+        }
     }
 }
 
