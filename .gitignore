@@ -5,3 +5,16 @@ local.properties
 .idea/
 *.iml
 .kotlin/
+dist/
+
+# Signing material and credentials must never be committed (CI also checks).
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+.env
+.env.*
+keystore.properties
+signing.properties
+google-services.json
