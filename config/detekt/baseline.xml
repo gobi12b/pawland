@@ -37,6 +37,7 @@
     <ID>LargeClass:EngineTest.kt$EngineTest</ID>
     <ID>LargeClass:GameView.kt$GameView : SurfaceViewCallback</ID>
     <ID>LargeClass:MainActivity.kt$MainActivity : Activity</ID>
+    <ID>LongMethod:GameView.kt$GameView$private fun drawFrame(c: Canvas, realDt: Float)</ID>
     <ID>LongMethod:GameView.kt$GameView$private fun drawHud(c: Canvas, e: Engine, me: Player?, dt: Float)</ID>
     <ID>LongMethod:Pets.kt$PetPainter$private fun face(c: Canvas, k: Int, fxc: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, side: Float, time: Float, mood: Int)</ID>
     <ID>LongParameterList:Levels.kt$Level$( val id: Int, val name: String, val tagline: String, val emoji: String, val size: Int, // map width/height in world units val bots: Int, val par: Float, // seconds: finish under this for the second star val skill: Float, // bot cleverness 0..1 val skyTop: Int, val skyBottom: Int, val ground: Int, val groundDeco: Int, val cliff: Int, val deco: List&lt;String&gt;, val shape: (Float, Float) -&gt; Boolean, // u, v in [-1, 1] )</ID>
@@ -66,7 +67,6 @@
     <ID>UnusedParameter:Pets.kt$PetPainter$moving: Float</ID>
     <ID>UnusedPrivateProperty:Engine.kt$Engine$attempt</ID>
     <ID>UnusedPrivateProperty:GameView.kt$GameView$private val sparkT = FloatArray(Rules.MAX_PLAYER_ID + 1)</ID>
-    <ID>UnusedPrivateProperty:GameView.kt$GameView$private val tip = TIPS[Random.nextInt(TIPS.size)]</ID>
     <ID>UnusedPrivateProperty:GameView.kt$GameView$val shY = 0f</ID>
     <ID>UseCheckOrError:Net.kt$Msg$throw IllegalStateException("bad frame length $len")</ID>
   </CurrentIssues>
