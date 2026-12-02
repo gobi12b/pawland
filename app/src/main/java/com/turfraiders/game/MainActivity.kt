@@ -72,6 +72,7 @@ class MainActivity : Activity() {
         }
         // First launch drops straight into the guided first area; the menu is one tap away after.
         Comfort.load(this)
+        Bot.log = { android.util.Log.d("PawlandAI", it) }
         applyRefreshRate()
         // first launch: the photosensitivity warning comes first, then straight into the tutorial
         if (!prefs.getBoolean("pseWarningAck", false)) showPseWarning { firstScreen() } else firstScreen()
@@ -360,16 +361,56 @@ class MainActivity : Activity() {
 
             label("Pawland", 54f, Look.CREAM, topDp = 0).apply { typeface = Look.script; rotation = -4f }
 
-            // your pet on its ID tag: tap to choose another
-            val hero = View(context).apply {
-                background = PetDrawable(playerChar, PALETTE[0], Look.SUN)
+            // your pet on its ID tag, with ‹ › to flip through pets and a clear "Change pet" button
+            val hero = PetView(context).apply {
+                kind = playerChar; tag = Look.SUN
                 contentDescription = "Your pet: ${Characters.names[playerChar]}. Tap to change."
                 setOnClickListener { Audio.play(Sfx.CLICK); showPets() }
             }
-            addView(hero, LinearLayout.LayoutParams((170 * dp).toInt(), (170 * dp).toInt()).apply { topMargin = (14 * dp).toInt() })
-            label("${Characters.names[playerChar]}  ✎", 18f, Look.CREAM, topDp = 0).apply {
+            val name = TextView(context)
+            fun cycle(d: Int) {
+                val k = Math.floorMod(playerChar + d, Characters.emoji.size)
+                prefs.edit().putInt("char", k).apply()
+                hero.kind = k
+                hero.contentDescription = "Your pet: ${Characters.names[k]}. Tap to change."
+                name.text = Characters.names[k]
+                Audio.play(Sfx.PET + k, 0.8f)
+                hero.celebrate()
+            }
+            val heroRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            fun chevron(t: String, desc: String, d: Int) = TextView(context).apply {
+                text = t; textSize = 34f; setTextColor(Look.CREAM); gravity = Gravity.CENTER
+                contentDescription = desc
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x22FFFFFF) }
+                setOnClickListener { cycle(d) }
+            }
+            heroRow.addView(chevron("‹", "Previous pet", -1), LinearLayout.LayoutParams((48 * dp).toInt(), (48 * dp).toInt()))
+            heroRow.addView(hero, LinearLayout.LayoutParams((170 * dp).toInt(), (170 * dp).toInt()).apply { marginStart = (8 * dp).toInt(); marginEnd = (8 * dp).toInt() })
+            heroRow.addView(chevron("›", "Next pet", 1), LinearLayout.LayoutParams((48 * dp).toInt(), (48 * dp).toInt()))
+            addView(heroRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (14 * dp).toInt() })
+            addView(name.apply {
+                text = Characters.names[playerChar]; textSize = 18f; setTextColor(Look.CREAM); gravity = Gravity.CENTER
                 typeface = Look.engrave
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(TextView(context).apply {
+                text = "🔄  Change pet"; textSize = 14f; setTextColor(Look.DEEP); gravity = Gravity.CENTER
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setPadding((16 * dp).toInt(), (6 * dp).toInt(), (16 * dp).toInt(), (6 * dp).toInt())
+                background = GradientDrawable().apply { cornerRadius = 16 * dp; setColor(Look.MINT) }
                 setOnClickListener { Audio.play(Sfx.CLICK); showPets() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (6 * dp).toInt() })
+            // a gentle wiggle every few seconds says "tap me" (≤1 Hz; off with reduced motion)
+            if (!Comfort.reduce) {
+                val wiggle = object : Runnable {
+                    override fun run() {
+                        if (screen != "menu") return
+                        hero.animate().rotation(5f).setDuration(220).withEndAction {
+                            hero.animate().rotation(-5f).setDuration(440).withEndAction { hero.animate().rotation(0f).setDuration(220).start() }.start()
+                        }.start()
+                        hero.postDelayed(this, 5000)
+                    }
+                }
+                hero.postDelayed(wiggle, 2500)
             }
 
             // the one big action: straight into your next area
@@ -413,7 +454,7 @@ class MainActivity : Activity() {
         screen = "pets"
         page {
             label("Choose your pet", 36f, Look.CREAM).apply { typeface = Look.script }
-            val tiles = ArrayList<View>()
+            val tiles = ArrayList<PetView>()
             fun paint() {
                 tiles.forEachIndexed { k, v ->
                     val dome = GradientDrawable().apply {
@@ -425,7 +466,7 @@ class MainActivity : Activity() {
                             else intArrayOf(0x40FFFFFF, 0x22FFFFFF, 0x10FFFFFF)
                         if (k == playerChar) setStroke((3 * dp).toInt(), Look.SUN)
                     }
-                    v.background = android.graphics.drawable.LayerDrawable(arrayOf(dome, PetDrawable(k, PALETTE[0])))
+                    v.background = dome
                 }
             }
             var row: LinearLayout? = null
@@ -435,16 +476,14 @@ class MainActivity : Activity() {
                     addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() })
                 }
                 val cell = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-                val tile = View(context).apply {
+                val tile = PetView(context).apply {
+                    kind = k
                     contentDescription = Characters.names[k]
                     setOnClickListener {
                         prefs.edit().putInt("char", k).apply()
-                        Audio.play(Sfx.CHIME, 0.5f)
+                        Audio.play(Sfx.PET + k, 0.9f) // its own voice
                         paint()
-                        if (!Comfort.reduce) {
-                            scaleX = 0.85f; scaleY = 0.85f
-                            animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(2f)).start()
-                        }
+                        celebrate()                   // jump, spin and sparkles
                     }
                 }
                 tiles.add(tile)
