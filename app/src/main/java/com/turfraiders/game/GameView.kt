@@ -647,12 +647,12 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 if (tutSteer >= 1.2f) { tutStep = 1; tutT = 0f; Audio.play(Sfx.STAR, 0.6f) }
             }
             1 -> if (me.captures > 0) { tutStep = 2; tutT = 0f }
-            2 -> {
-                if (tutT > 1.5f) e.freezeBots = false
-                if (tutT > 4.5f) {
-                    tutStep = -1
-                    prefs.edit().putBoolean("tutorialDone", true).apply()
-                }
+            2 -> if (tutT > 3f) { tutStep = 3; tutT = 0f; Audio.play(Sfx.STAR, 0.8f) }
+            3 -> if (tutT > 1.8f) {
+                // the quick demo is over: off to the main menu (bots never woke up)
+                tutStep = -1
+                prefs.edit().putBoolean("tutorialDone", true).apply()
+                post { listener.onAction("menu") }
             }
         }
         if (e.over) { tutStep = -1; e.freezeBots = false }
@@ -678,7 +678,8 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         val msg = when (tutStep) {
             0 -> "Hold anywhere and drag to steer"
             1 -> "Leave your land…\nand come back to claim it!"
-            else -> "Careful! If anyone touches your\ntrail, you're caught 🐾"
+            2 -> "Careful! If anyone touches your\ntrail, you're caught 🐾"
+            else -> "You're ready! 🎉"
         }
         if (tutStep == 0) drawGhostFinger(c)
         val lines = msg.split("\n")
