@@ -147,7 +147,7 @@ object Qr {
         }
         val ap = alignPositions(ver)
         for (i in ap.indices) for (j in ap.indices) {
-            if (i == 0 && j == 0 || i == 0 && j == ap.size - 1 || i == ap.size - 1 && j == 0) continue
+            if (overlapsFinder(i, j, ap.size - 1)) continue
             for (dy in -2..2) for (dx in -2..2) set(m, fn, ap[i] + dx, ap[j] + dy, maxOf(Math.abs(dx), Math.abs(dy)) != 1)
         }
         drawFormat(m, fn, 0) // reserve
@@ -238,4 +238,7 @@ object Qr {
         val k = (Math.abs(dark * 20 - total * 10) + total - 1) / total - 1
         return p + k * 10
     }
+
+    /** Alignment patterns are skipped where they would sit on the three finder corners. */
+    private fun overlapsFinder(i: Int, j: Int, last: Int) = (i == 0 && (j == 0 || j == last)) || (i == last && j == 0)
 }

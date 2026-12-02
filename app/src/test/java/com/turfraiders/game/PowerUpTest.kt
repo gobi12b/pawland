@@ -9,7 +9,7 @@ class PowerUpTest {
     private fun setup(level: Int = 0, bots: Int = 0): Pair<Engine, Player> {
         val e = Engine(Levels.get(level), 11)
         val me = e.addPlayer(1, "me", PALETTE[0], 0)
-        if (bots > 0) makeBots(e, bots, 20, 1, 0.5f)
+        if (bots > 0) makeBots(e, bots, 20, 0.5f)
         e.start()
         me.started = true
         me.touching = true
@@ -83,6 +83,4 @@ class PowerUpTest {
         assertTrue("bonus land", e.counts[me.id] > before)
         assertTrue(e.fx.any { it.type == FxType.GOLD && it.who == me.id })
     }
-
-    private fun hypot2(a: Float, b: Float) = kotlin.math.sqrt(a * a + b * b)
 }

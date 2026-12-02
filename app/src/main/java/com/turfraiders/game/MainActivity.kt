@@ -206,7 +206,7 @@ class MainActivity : Activity() {
                     "or face twitching, jerking or shaking of arms or legs, disorientation, confusion, or momentary loss " +
                     "of awareness.\n\n" +
                     "Play in a well-lit room, keep the screen at arm\u2019s length, and take a 10\u201315 minute break every hour. " +
-"Pawland calms its motion automatically when Android's \u201cRemove animations\u201d setting is on, and you can " +
+                    "Pawland calms its motion automatically when Android's \u201cRemove animations\u201d setting is on, and you can " +
                     "come back to this screen any time from \u2699 Settings \u2192 Health & safety.",
                 15f, Look.CREAM, topDp = 16,
             ).gravity = Gravity.START
@@ -590,7 +590,12 @@ class MainActivity : Activity() {
                 })
             }
             paintChips()
-            addView(diffRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() })
+            addView(
+                diffRow,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = (12 * dp).toInt()
+                },
+            )
 
             val total = Levels.all.sumOf { stars(it.id) }
             val pair = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
