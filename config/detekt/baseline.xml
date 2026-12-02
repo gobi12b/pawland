@@ -2,68 +2,26 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:Bot.kt$Bot$q === p || !q.alive || !q.trailing || !huntAllowed(e, q)</ID>
-    <ID>ComplexCondition:Bot.kt$Bot$t &gt; tq + 0.1f &amp;&amp; t + margin() &lt; qHomeT &amp;&amp; (best == null || t &lt; best.second)</ID>
-    <ID>ComplexCondition:Bot.kt$Bot$threat != null &amp;&amp; p.trailCells.size &gt; 0 &amp;&amp; abs(wrapAngle(atan2(threat.y - p.y, threat.x - p.x) - p.angle)) &lt; 0.9f &amp;&amp; rng.nextFloat() &lt; skill * 0.4f</ID>
-    <ID>ComplexCondition:Engine.kt$Engine$!p.reversing &amp;&amp; !p.target.isNaN() &amp;&amp; (p.brain != null || p.touching) &amp;&amp; abs(wrapAngle(p.target - p.angle)) &gt; Rules.REVERSE_ANGLE</ID>
-    <ID>ComplexCondition:Engine.kt$Engine$fullCapture &amp;&amp; !over &amp;&amp; players.any { it.brain != null } &amp;&amp; players.none { it.brain != null &amp;&amp; !it.out }</ID>
-    <ID>ComplexCondition:Engine.kt$Engine$gx &lt; 0 || gy &lt; 0 || gx &gt;= gw || gy &gt;= gh</ID>
-    <ID>ComplexCondition:Engine.kt$Engine$inherit &amp;&amp; killer != null &amp;&amp; killer !== p &amp;&amp; killer.alive</ID>
-    <ID>ComplexCondition:Engine.kt$Engine$over || !p.alive || (fullCapture &amp;&amp; !p.human)</ID>
-    <ID>ComplexCondition:Engine.kt$Engine$players.any { it !== p &amp;&amp; it.alive &amp;&amp; hypot(it.x - x, it.y - y) &lt; (if (pass == 0 &amp;&amp; p.human != it.human) Rules.HUMAN_SPAWN_GAP else Rules.YARD_GAP) }</ID>
-    <ID>ComplexCondition:Engine.kt$Engine$q != null &amp;&amp; q.alive &amp;&amp; q.protect &lt;= 0f &amp;&amp; !noseBump</ID>
-    <ID>ComplexCondition:Engine.kt$Engine$q.brain != null &amp;&amp; !q.alive &amp;&amp; !q.out &amp;&amp; q.respawn &lt;= 0f</ID>
-    <ID>ComplexCondition:Engine.kt$Engine$x &lt; 0 || y &lt; 0 || x &gt;= gw || y &gt;= gh</ID>
     <ID>ComplexCondition:EngineTest.kt$EngineTest$e.mask[i] &amp;&amp; e.owner[i].toInt() == 0 &amp;&amp; e.insideMap(x - 2f, y) &amp;&amp; e.insideMap(x + 2f, y) &amp;&amp; e.owner[e.cellAt(x + 0.4f, y)].toInt() == 0 &amp;&amp; e.owner[e.cellAt(x - 0.4f, y)].toInt() == 0</ID>
-    <ID>ComplexCondition:EngineTest.kt$EngineTest$e.mask[i] &amp;&amp; e.owner[i].toInt() == 0 &amp;&amp; e.trail[i].toInt() == 0 &amp;&amp; cells &lt; 20</ID>
-    <ID>ComplexCondition:GameView.kt$GameView$keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER</ID>
-    <ID>ComplexCondition:GameView.kt$GameView$level.id &lt;= 1 &amp;&amp; !e.over &amp;&amp; me != null &amp;&amp; me.alive</ID>
-    <ID>ComplexCondition:GameView.kt$GameView$me != null &amp;&amp; !me.alive &amp;&amp; !me.out &amp;&amp; !e.over</ID>
     <ID>ComplexCondition:GameView.kt$GameView$me != null &amp;&amp; me.alive &amp;&amp; me.started &amp;&amp; !e.over &amp;&amp; !(paused &amp;&amp; session.canPause)</ID>
-    <ID>ComplexCondition:GameView.kt$GameView$me != null &amp;&amp; me.alive &amp;&amp; me.trailing &amp;&amp; !e.over</ID>
-    <ID>ComplexCondition:GameView.kt$GameView$me != null &amp;&amp; me.alive &amp;&amp; me.trailing &amp;&amp; tl != null &amp;&amp; tl.n &gt;= 4</ID>
     <ID>ComplexCondition:GameView.kt$GameView$me == null || !me.alive || me.started || e.startDelay &gt; 0f || e.over || tutStep &gt;= 0 || goT &gt; 0f</ID>
     <ID>ComplexCondition:GameView.kt$GameView$p !== me &amp;&amp; (me == null || !me.alive || hypot(p.rx - me.rx, p.ry - me.ry) &gt; 6f) &amp;&amp; !(p === threatWho &amp;&amp; threatShown)</ID>
-    <ID>ComplexCondition:GameView.kt$GameView$pX &gt; 0f &amp;&amp; pX &lt; vw &amp;&amp; pY &gt; safeTop &amp;&amp; pY &lt; vh</ID>
-    <ID>ComplexCondition:GameView.kt$GameView$q === me || !q.alive || (q === threatWho &amp;&amp; threatShown)</ID>
-    <ID>ComplexCondition:GameView.kt$GameView$qx &gt; 0f &amp;&amp; qx &lt; vw &amp;&amp; qy &gt; safeTop &amp;&amp; qy &lt; vh</ID>
-    <ID>ComplexCondition:Sessions.kt$ClientSession$!tgt.isNaN() &amp;&amp; sendT &lt;= 0f &amp;&amp; (lastSent.isNaN() || abs(wrapAngle(tgt - lastSent)) &gt; 0.03f || b != lastBoost)</ID>
-    <ID>CyclomaticComplexMethod:Audio.kt$Audio$private fun loop()</ID>
-    <ID>CyclomaticComplexMethod:Audio.kt$Audio$private fun renderMusic(track: Int): ShortArray</ID>
     <ID>CyclomaticComplexMethod:Audio.kt$Audio$private fun renderSfx(id: Int): ShortArray</ID>
     <ID>CyclomaticComplexMethod:Bot.kt$Bot$fun think(e: Engine, p: Player, dt: Float)</ID>
-    <ID>CyclomaticComplexMethod:Bot.kt$Bot$private fun bestIntercept(e: Engine, p: Player, speed: Float): Triple&lt;Player, Float, Pair&lt;Float, Float&gt;&gt;?</ID>
-    <ID>CyclomaticComplexMethod:Bot.kt$Bot$private fun shouldEncircle(e: Engine, p: Player): Boolean</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$fun ko(p: Player, killer: Player?, msg: String, inherit: Boolean = false, whole: Boolean = false)</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$fun update(dt: Float)</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$internal fun capture(p: Player)</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$internal fun findSpawnSpot(out: FloatArray): Boolean</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$private fun headOn()</ID>
-    <ID>CyclomaticComplexMethod:Engine.kt$Engine$private fun runSpawner(dt: Float)</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$private fun spawn(p: Player, at: FloatArray? = null)</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$private fun visit(p: Player)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$@SuppressLint("ClickableViewAccessibility") override fun onTouchEvent(ev: MotionEvent): Boolean</ID>
     <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun buildMarching(w: Int, h: Int, out: Path, scale: Float, chaikin: Int, eps: Float = 0.375f, test: (Int) -&gt; Boolean)</ID>
     <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawFrame(c: Canvas, realDt: Float)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawGlideLanes(c: Canvas, e: Engine)</ID>
     <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawHud(c: Canvas, e: Engine, me: Player?, dt: Float)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawMinimap(c: Canvas, e: Engine, me: Player?, dt: Float)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawNames(c: Canvas, e: Engine, me: Player?)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawPlayers(c: Canvas, e: Engine, me: Player?)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawTerritory(c: Canvas, e: Engine)</ID>
     <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawThreatMarks(c: Canvas, e: Engine, me: Player?)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawTrails(c: Canvas, e: Engine, dt: Float)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawWinCard(c: Canvas, e: Engine, me: Player?, won: Boolean)</ID>
     <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun processFx(e: Engine, me: Player?)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun simplifyLoop(m: Int, eps: Float): Int</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun tick(frameNanos: Long)</ID>
-    <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun updateThreat(e: Engine, me: Player?, dt: Float)</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun showLevels()</ID>
-    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun showMenu()</ID>
-    <ID>CyclomaticComplexMethod:Net.kt$LanClient$fun connect()</ID>
-    <ID>CyclomaticComplexMethod:Net.kt$Msg$fun localIp(): String?</ID>
-    <ID>CyclomaticComplexMethod:Pets.kt$PetPainter$fun draw( c: Canvas, kind: Int, cx: Float, footY: Float, s: Float, accent: Int, hx0: Float, hy0: Float, phase: Float, moving: Float, time: Float = 0f, mood: Int = Species.MOOD_NORMAL, shadow: Boolean = true, )</ID>
-    <ID>CyclomaticComplexMethod:Pets.kt$PetPainter$private fun ears(c: Canvas, k: Int, hcx: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, back: Boolean, behind: Boolean)</ID>
+    <ID>CyclomaticComplexMethod:Pets.kt$PetPainter$fun draw( c: Canvas, kind: Int, cx: Float, footY: Float, s: Float, accent: Int, hx0: Float, hy0: Float, phase: Float, moving: Float, time: Float = 0f, mood: Int = Species.MOOD_NORMAL, shadow: Boolean = true, jump: Float = -1f, dance: Boolean = false, )</ID>
     <ID>CyclomaticComplexMethod:Pets.kt$PetPainter$private fun face(c: Canvas, k: Int, fxc: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, side: Float, time: Float, mood: Int)</ID>
     <ID>CyclomaticComplexMethod:Rails.kt$Rails$private fun build(e: Engine)</ID>
     <ID>EmptyElseBlock:GameView.kt$GameView$if (d &lt; best) { best = d; bx = tl.d[k]; by = tl.d[k + 1] }</ID>
@@ -75,51 +33,18 @@
     <ID>EmptyFunctionBlock:Look.kt$Look.Slab${}</ID>
     <ID>EmptyFunctionBlock:Net.kt$LanDiscovery.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:Net.kt$LanHost.&lt;no name provided&gt;${}</ID>
-    <ID>EmptyFunctionBlock:Pets.kt$PetDrawable${}</ID>
     <ID>LargeClass:Engine.kt$Engine</ID>
     <ID>LargeClass:EngineTest.kt$EngineTest</ID>
     <ID>LargeClass:GameView.kt$GameView : SurfaceViewCallback</ID>
     <ID>LargeClass:MainActivity.kt$MainActivity : Activity</ID>
-    <ID>LongMethod:Audio.kt$Audio$private fun loop()</ID>
-    <ID>LongMethod:Bot.kt$Bot$fun think(e: Engine, p: Player, dt: Float)</ID>
-    <ID>LongMethod:Engine.kt$Engine$fun update(dt: Float)</ID>
-    <ID>LongMethod:Engine.kt$Engine$private fun spawn(p: Player, at: FloatArray? = null)</ID>
-    <ID>LongMethod:GameView.kt$GameView$private fun buildMarching(w: Int, h: Int, out: Path, scale: Float, chaikin: Int, eps: Float = 0.375f, test: (Int) -&gt; Boolean)</ID>
-    <ID>LongMethod:GameView.kt$GameView$private fun drawFrame(c: Canvas, realDt: Float)</ID>
     <ID>LongMethod:GameView.kt$GameView$private fun drawHud(c: Canvas, e: Engine, me: Player?, dt: Float)</ID>
-    <ID>LongMethod:GameView.kt$GameView$private fun processFx(e: Engine, me: Player?)</ID>
-    <ID>LongMethod:MainActivity.kt$MainActivity$private fun showLevels()</ID>
-    <ID>LongMethod:Net.kt$LanClient$fun connect()</ID>
-    <ID>LongMethod:Net.kt$Wire$fun read(e: Engine, i: DataInputStream)</ID>
-    <ID>LongMethod:Pets.kt$PetPainter$fun draw( c: Canvas, kind: Int, cx: Float, footY: Float, s: Float, accent: Int, hx0: Float, hy0: Float, phase: Float, moving: Float, time: Float = 0f, mood: Int = Species.MOOD_NORMAL, shadow: Boolean = true, )</ID>
     <ID>LongMethod:Pets.kt$PetPainter$private fun face(c: Canvas, k: Int, fxc: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, side: Float, time: Float, mood: Int)</ID>
-    <ID>LongMethod:Rails.kt$Rails$private fun build(e: Engine)</ID>
-    <ID>LongParameterList:Audio.kt$Audio$(b: FloatArray, start: Float, dur: Float, vol: Float, rng: Random, decay: Float = 30f, wrap: Boolean = false)</ID>
-    <ID>LongParameterList:Audio.kt$Audio$(b: FloatArray, start: Float, f0: Float, f1: Float, dur: Float, vol: Float)</ID>
-    <ID>LongParameterList:Audio.kt$Audio$(b: FloatArray, start: Float, freq: Float, dur: Float, vol: Float, decay: Float = 6f, wrap: Boolean = false)</ID>
-    <ID>LongParameterList:Engine.kt$Fx$(val seq: Int, val type: Int, val x: Float, val y: Float, val who: Int, val value: Int, var age: Float)</ID>
-    <ID>LongParameterList:EngineTest.kt$EngineTest$(e: Engine, p: Player, cx: Float, cy: Float, r0: Float, r1: Float)</ID>
-    <ID>LongParameterList:GameView.kt$GameView$(c: Canvas, e: Engine, p: Player, me: Player, lbX: Float, y: Float)</ID>
-    <ID>LongParameterList:GameView.kt$GameView$(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int = panel)</ID>
-    <ID>LongParameterList:GameView.kt$GameView$(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.CENTER)</ID>
-    <ID>LongParameterList:GameView.kt$GameView$(c: Canvas, x: Float, y: Float, size: Float, color: Int, rot: Float)</ID>
-    <ID>LongParameterList:GameView.kt$GameView$(type: Int, x: Float, y: Float, vx: Float, vy: Float, life: Float, size: Float, color: Int, grav: Float)</ID>
-    <ID>LongParameterList:GameView.kt$GameView$(w: Int, h: Int, out: Path, scale: Float, chaikin: Int, eps: Float = 0.375f, test: (Int) -&gt; Boolean)</ID>
-    <ID>LongParameterList:GameView.kt$GameView$(x: Float, y: Float, n0: Int, color: Int, speed: Float, size: Float, life: Float = 0.9f)</ID>
     <ID>LongParameterList:Levels.kt$Level$( val id: Int, val name: String, val tagline: String, val emoji: String, val size: Int, // map width/height in world units val bots: Int, val par: Float, // seconds: finish under this for the second star val skill: Float, // bot cleverness 0..1 val skyTop: Int, val skyBottom: Int, val ground: Int, val groundDeco: Int, val cliff: Int, val deco: List&lt;String&gt;, val shape: (Float, Float) -&gt; Boolean, // u, v in [-1, 1] )</ID>
     <ID>LongParameterList:Look.kt$Look$( c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, lines: List&lt;String&gt;, textSize: Float, fill: Paint, path: Path, rot: Float = 0f, drop: Float = (b - t) * 0.07f, ink: Int = DEEP, )</ID>
-    <ID>LongParameterList:Look.kt$Look$(c: Canvas, cx: Float, cy: Float, lines: List&lt;String&gt;, size: Float, ink: Int, fill: Paint)</ID>
-    <ID>LongParameterList:Look.kt$Look$(c: Canvas, cx: Float, cy: Float, rad: Float, color: Int, fill: Paint, rot: Float = 0f, drop: Float = rad * 0.08f)</ID>
-    <ID>LongParameterList:Pets.kt$PetPainter$( c: Canvas, kind: Int, cx: Float, footY: Float, s: Float, accent: Int, hx0: Float, hy0: Float, phase: Float, moving: Float, time: Float = 0f, mood: Int = Species.MOOD_NORMAL, shadow: Boolean = true, )</ID>
-    <ID>LongParameterList:Pets.kt$PetPainter$(c: Canvas, bx: Float, by: Float, w: Float, h: Float, tilt: Float, color: Int, inner: Int)</ID>
-    <ID>LongParameterList:Pets.kt$PetPainter$(c: Canvas, cx: Float, cy: Float, rx: Float, ry: Float, color: Int)</ID>
-    <ID>LongParameterList:Pets.kt$PetPainter$(c: Canvas, cx: Float, cy: Float, rx: Float, ry: Float, color: Int, outline: Boolean = true)</ID>
-    <ID>LongParameterList:Pets.kt$PetPainter$(c: Canvas, cx: Float, y: Float, s: Float, accent: Int, hx: Float, back: Boolean)</ID>
-    <ID>LongParameterList:Pets.kt$PetPainter$(c: Canvas, ex: Float, ey: Float, s: Float, small: Boolean, big: Boolean)</ID>
+    <ID>LongParameterList:Pets.kt$PetPainter$( c: Canvas, kind: Int, cx: Float, footY: Float, s: Float, accent: Int, hx0: Float, hy0: Float, phase: Float, moving: Float, time: Float = 0f, mood: Int = Species.MOOD_NORMAL, shadow: Boolean = true, jump: Float = -1f, dance: Boolean = false, )</ID>
     <ID>LongParameterList:Pets.kt$PetPainter$(c: Canvas, k: Int, fxc: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, side: Float, time: Float, mood: Int)</ID>
     <ID>LongParameterList:Pets.kt$PetPainter$(c: Canvas, k: Int, hcx: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, back: Boolean, behind: Boolean)</ID>
     <ID>LongParameterList:Pets.kt$PetPainter$(c: Canvas, k: Int, tx: Float, ty: Float, s: Float, fur: Int, dark: Int, hx: Float, phase: Float, moving: Float)</ID>
-    <ID>LongParameterList:Sessions.kt$(e: Engine, count: Int, firstId: Int, colorStart: Int, skill: Float, avoidChars: Set&lt;Int&gt; = emptySet())</ID>
     <ID>LoopWithTooManyJumpStatements:Bot.kt$Bot$for</ID>
     <ID>LoopWithTooManyJumpStatements:Engine.kt$Engine$for</ID>
     <ID>LoopWithTooManyJumpStatements:EngineTest.kt$EngineTest$for</ID>
@@ -128,49 +53,15 @@
     <ID>LoopWithTooManyJumpStatements:Net.kt$LanHost$while</ID>
     <ID>LoopWithTooManyJumpStatements:Rails.kt$Rails$for</ID>
     <ID>LoopWithTooManyJumpStatements:Rails.kt$Rails$while</ID>
-    <ID>NestedBlockDepth:Audio.kt$Audio$private fun loop()</ID>
-    <ID>NestedBlockDepth:Audio.kt$Audio$private fun renderMusic(track: Int): ShortArray</ID>
-    <ID>NestedBlockDepth:Bot.kt$Bot$fun think(e: Engine, p: Player, dt: Float)</ID>
-    <ID>NestedBlockDepth:Bot.kt$Bot$private fun nearestOwned(e: Engine, q: Player): Float</ID>
-    <ID>NestedBlockDepth:Engine.kt$Engine$fun update(dt: Float)</ID>
-    <ID>NestedBlockDepth:Engine.kt$Engine$internal fun findSpawnSpot(out: FloatArray): Boolean</ID>
-    <ID>NestedBlockDepth:Engine.kt$Engine$private fun diskFree(x: Float, y: Float, r: Float): Boolean</ID>
-    <ID>NestedBlockDepth:Engine.kt$Engine$private fun headOn()</ID>
-    <ID>NestedBlockDepth:Engine.kt$Engine$private fun spawn(p: Player, at: FloatArray? = null)</ID>
-    <ID>NestedBlockDepth:Engine.kt$Engine$private fun visit(p: Player)</ID>
-    <ID>NestedBlockDepth:GameView.kt$GameView$private fun drawHud(c: Canvas, e: Engine, me: Player?, dt: Float)</ID>
-    <ID>NestedBlockDepth:GameView.kt$GameView$private fun drawPlayers(c: Canvas, e: Engine, me: Player?)</ID>
-    <ID>NestedBlockDepth:GameView.kt$GameView$private fun drawThreatMarks(c: Canvas, e: Engine, me: Player?)</ID>
-    <ID>NestedBlockDepth:GameView.kt$GameView$private fun drawTrails(c: Canvas, e: Engine, dt: Float)</ID>
-    <ID>NestedBlockDepth:GameView.kt$GameView$private fun processFx(e: Engine, me: Player?)</ID>
-    <ID>NestedBlockDepth:GameView.kt$GameView$private fun updateThreat(e: Engine, me: Player?, dt: Float)</ID>
-    <ID>NestedBlockDepth:Net.kt$LanHost$private fun readerLoop(c: Conn)</ID>
-    <ID>NestedBlockDepth:Net.kt$Msg$fun localIp(): String?</ID>
-    <ID>NestedBlockDepth:Pets.kt$PetPainter$private fun ears(c: Canvas, k: Int, hcx: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, back: Boolean, behind: Boolean)</ID>
-    <ID>NestedBlockDepth:Pets.kt$PetPainter$private fun face(c: Canvas, k: Int, fxc: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, side: Float, time: Float, mood: Int)</ID>
     <ID>PrintStackTrace:GameView.kt$GameView$e</ID>
-    <ID>ReturnCount:Bot.kt$Bot$private fun shouldEncircle(e: Engine, p: Player): Boolean</ID>
-    <ID>ReturnCount:Bot.kt$Bot.Companion$fun huntAllowed(e: Engine, q: Player): Boolean</ID>
-    <ID>ReturnCount:Engine.kt$Engine$fun cellAt(x: Float, y: Float): Int</ID>
-    <ID>ReturnCount:Engine.kt$Engine$fun update(dt: Float)</ID>
-    <ID>ReturnCount:Engine.kt$Engine$private fun attachRail(p: Player): Boolean</ID>
-    <ID>ReturnCount:Engine.kt$Engine$private fun clearOfPlayers(x: Float, y: Float): Boolean</ID>
-    <ID>ReturnCount:Engine.kt$Engine$private fun diskFree(x: Float, y: Float, r: Float): Boolean</ID>
-    <ID>ReturnCount:Engine.kt$Engine$private fun runSpawner(dt: Float)</ID>
-    <ID>ReturnCount:GameView.kt$GameView$@SuppressLint("ClickableViewAccessibility") override fun onTouchEvent(ev: MotionEvent): Boolean</ID>
-    <ID>ReturnCount:GameView.kt$GameView$override fun onGenericMotionEvent(ev: MotionEvent): Boolean</ID>
-    <ID>ReturnCount:GameView.kt$GameView$override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean</ID>
-    <ID>ReturnCount:GameView.kt$GameView$private fun screenToWorld(dx: Float, dy: Float): Float</ID>
-    <ID>ReturnCount:Net.kt$Msg$fun localIp(): String?</ID>
     <ID>SwallowedException:Audio.kt$Audio$e: Exception</ID>
     <ID>SwallowedException:Net.kt$LanClient$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Audio.kt$Audio$e: Exception</ID>
     <ID>TooGenericExceptionCaught:GameView.kt$GameView$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Net.kt$LanClient$e: Exception</ID>
     <ID>TooManyFunctions:Audio.kt$Audio</ID>
-    <ID>TooManyFunctions:Engine.kt$Engine</ID>
     <ID>TooManyFunctions:GameView.kt$GameView : SurfaceViewCallback</ID>
-    <ID>TooManyFunctions:MainActivity.kt$MainActivity : Activity</ID>
+    <ID>UnusedParameter:Bot.kt$Bot$tHome: Float</ID>
     <ID>UnusedParameter:GameView.kt$GameView$dt: Float</ID>
     <ID>UnusedParameter:Pets.kt$PetPainter$moving: Float</ID>
     <ID>UnusedPrivateProperty:Engine.kt$Engine$attempt</ID>
