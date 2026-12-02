@@ -17,6 +17,21 @@ object FxType {
     const val KO = 2
     const val BUMP = 3   // gentle nose-to-nose bounce on easy areas
     const val SURROUND = 4 // who = the surrounded pet, value = the one who looped around them
+    const val BALL = 5     // who = the pet that popped a beach ball, value = cells claimed
+    const val PICKUP = 6   // who = the pet that grabbed a power-up, value = Pickups type
+    const val GOLD_NEW = 7 // who = the rival that just turned golden
+    const val GOLD = 8     // who = the pet that caught the golden pet, value = cells of bonus land
+}
+
+/** Grab-and-go power-ups lying in open land. */
+object Pickups {
+    const val BEACH = 0  // pops: claims the circle around it
+    const val BONE = 1   // zoomies: a burst of speed
+    const val BUBBLE = 2 // bubble bath: nobody can catch you for a while
+    const val YARN = 3   // rolls away, unspooling your trail
+    val title = arrayOf("🏖 Beach Ball!", "🦴 Bone Zoomies!", "🛁 Bubble Bath!", "🧶 Yarn Ball!")
+    val hint = arrayOf("The circle around it is yours", "Super speed for 4 s", "Nobody can catch you for 5 s", "It rolls away, claiming land as it goes")
+    val icon = arrayOf("🏖", "🦴", "🛁", "🧶")
 }
 
 object Rules {
@@ -42,9 +57,39 @@ object Rules {
     const val HUNT_GRACE = 3f         // bots leave a fresh human alone this long
     const val BOOST = 1.1f            // full-deflection joystick speed
     const val SPAWN_R = 2.6f
+    const val BALL_R = 3.2f           // a popped beach ball claims this circle (units)
+    const val BALL_TOUCH = 1.05f      // touching distance (matches the bigger icons)
+    const val BALL_EVERY = 9f         // seconds between new balls
+    const val BALL_MAX = 3            // at most this many power-ups on the map
+    const val ZOOM_TIME = 4f          // bone zoomies
+    const val ZOOM = 1.5f
+    const val BUBBLE_TIME = 5f        // bubble bath
+    const val YARN_SPEED = 7f         // a rolling yarn ball (units/s)
+    const val YARN_TIME = 2.4f
+    const val GOLD_FIRST = 15f        // seconds before the first golden pet
+    const val GOLD_AGAIN = 25f        // and between golden pets
     const val TRAIL_R = 0.4f
     const val HEAD_R = 0.5f
     const val MAX_PLAYER_ID = 127
+}
+
+/** Each pet's signature colour (roster order): its land, trail and scarf use it. */
+val PET_COLORS = intArrayOf(
+    0xFFB59CFF.toInt(), // bunny: lavender
+    0xFF5BC0EB.toInt(), // kitty: sky blue
+    0xFFC68B59.toInt(), // puppy: biscuit brown
+    0xFFFF7A3D.toInt(), // fox: fox orange
+    0xFF5C6B7A.toInt(), // panda: slate
+    0xFFFF8FB1.toInt(), // piggy: pink
+    0xFFFFC93C.toInt(), // chick: yellow
+    0xFF5CB85C.toInt(), // frog: green
+)
+
+/** A pet's colour, or the first free palette colour if another player already wears it. */
+fun petColor(char: Int, taken: Collection<Int>): Int {
+    val c = PET_COLORS[char.coerceIn(0, PET_COLORS.size - 1)]
+    if (c !in taken) return c
+    return PALETTE.firstOrNull { it !in taken } ?: c
 }
 
 val PALETTE = intArrayOf(
@@ -95,6 +140,9 @@ class Player(val id: Int, var name: String, var color: Int, var char: Int) {
     var out = false
     var respawn = 0f
     var protect = 0f
+    var zoom = 0f       // bone zoomies time left
+    var bubble = 0f     // bubble bath time left
+    var golden = false  // the golden pet: catch it for bonus land
     var kills = 0
     var deaths = 0
     var cells = 0
@@ -146,6 +194,21 @@ class Player(val id: Int, var name: String, var color: Int, var char: Int) {
 
 class Blast(val x: Float, val y: Float, var age: Float, val radius: Float)
 class Feed(val text: String, val color: Int, var age: Float, val victim: Int = 0)
+/** A power-up bobbing in unclaimed land (see [Pickups]); touch it to use it. */
+class Ball(val x: Float, val y: Float, var age: Float = 0f, val type: Int = Pickups.BEACH)
+
+/** A yarn ball rolling away from whoever touched it, claiming a strip of land for them (no trail, so it's safe). */
+class Yarn(val owner: Int, var x: Float, var y: Float, var angle: Float) {
+    var t = 0f
+    var rolling = true
+    var n = 0
+    var pts = FloatArray(64)
+    fun add(px: Float, py: Float) {
+        if (n + 2 > pts.size) pts = pts.copyOf(pts.size * 2)
+        pts[n++] = px; pts[n++] = py
+    }
+}
+
 class Fx(val seq: Int, val type: Int, val x: Float, val y: Float, val who: Int, val value: Int, var age: Float)
 
 fun wrapAngle(a: Float): Float {
@@ -197,6 +260,10 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
     val blasts = ArrayList<Blast>()
     val feed = ArrayList<Feed>()
     val fx = ArrayList<Fx>()
+    val balls = ArrayList<Ball>()
+    val yarns = ArrayList<Yarn>()
+    private var ballT = 4f
+    private var goldT = Rules.GOLD_FIRST
     var fxSeq = 0
 
     var trackDirty = false
@@ -327,8 +394,11 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         if (id > Rules.MAX_PLAYER_ID) return null
         val used = players.map { it.name }.toSet()
         val name = BOT_NAMES.firstOrNull { it !in used } ?: "Pup $id"
-        return addPlayer(id, name, PALETTE[players.size % PALETTE.size], rng.nextInt(Characters.emoji.size),
-            Bot(rng.nextLong(), (level.skill + (rng.nextFloat() - 0.5f) * 0.3f).coerceIn(0.1f, 1f)))
+        // a new rival: a pet nobody is using yet if possible, in that pet's colour
+        val free = Characters.emoji.indices.filter { k -> players.none { it.char == k } }
+        val ch = if (free.isNotEmpty()) free[rng.nextInt(free.size)] else rng.nextInt(Characters.emoji.size)
+        return addPlayer(id, name, petColor(ch, players.map { it.color }), ch,
+            Bot(rng.nextLong(), (level.botSkill + (rng.nextFloat() - 0.5f) * 0.3f).coerceIn(0.1f, 1f)))
     }
 
     /**
@@ -447,6 +517,8 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
             }
             if (p.brain == null && !p.started) continue // waits (protected) for the first touch
             if (p.protect > 0f) p.protect = max(0f, p.protect - dt)
+            if (p.zoom > 0f) p.zoom = max(0f, p.zoom - dt)
+            if (p.bubble > 0f) p.bubble = max(0f, p.bubble - dt)
             if (p.huntGrace > 0f) p.huntGrace = max(0f, p.huntGrace - dt)
             p.brain?.think(this, p, dt)
             if (p.brain == null && !p.touching) continue // you move only while you're holding the controls
@@ -476,7 +548,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
             val maxGlide = if (p.brain == null) Rules.GLIDE_HUMAN else Rules.GLIDE_BOT
             p.glide = if (p.railLoop >= 0) p.glide + (maxGlide - p.glide) * (1f - exp(-dt / Rules.GLIDE_TAU))
                 else max(1f, p.glide - (maxGlide - 1f) / Rules.GLIDE_RAMP * dt)
-            val dist = Rules.SPEED * dt * p.glide * when {
+            val dist = Rules.SPEED * dt * p.glide * (if (p.zoom > 0f) Rules.ZOOM else 1f) * when {
                 p.brain != null -> level.botSpeed
                 p.boost -> Rules.BOOST
                 else -> 1f
@@ -494,6 +566,9 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         headOn()
         updateStats()
         if (!frozen) runSpawner(dt)
+        if (!frozen) runBalls(dt)
+        if (!frozen) rollYarns(dt)
+        if (!frozen && fullCapture && level.golden) runGolden(dt)
 
         // Every rival gone for good (solo): the whole map is yours.
         if (fullCapture && !over && players.any { it.brain != null } && players.none { it.brain != null && !it.out }) {
@@ -715,6 +790,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
                 }
             }
         }
+        popBalls(p)
         if (owner[c].toInt() == p.id) {
             if (!p.trailCells.isEmpty()) capture(p)
             p.trailing = false
@@ -748,6 +824,9 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
 
     /** Closes [p]'s loop: the trail becomes land, everything enclosed is claimed, and any rival standing inside is caught. */
     internal fun capture(p: Player) {
+        // a yarn strand that's now land disappears; one still rolling starts a fresh strand
+        yarns.removeAll { it.owner == p.id && !it.rolling }
+        for (y in yarns) if (y.owner == p.id) { y.n = 0; y.add(y.x, y.y) }
         val before = counts[p.id]
         // where everyone stands before the loop closes (to tell "newly enclosed" from "already mine")
         for (q in players) { val c = cellAt(q.x, q.y); headWas[q.id] = if (c >= 0) owner[c].toInt() else -1 }
@@ -862,6 +941,14 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
     fun ko(p: Player, killer: Player?, msg: String, inherit: Boolean = false, whole: Boolean = false) {
         if (!p.alive) return
         p.alive = false
+        yarns.removeAll { it.owner == p.id }
+        p.zoom = 0f
+        p.bubble = 0f
+        if (p.golden) {
+            p.golden = false
+            goldT = Rules.GOLD_AGAIN
+            if (killer != null && killer !== p && killer.alive && killer.brain == null) goldenBonus(killer, p.x, p.y)
+        }
         p.respawn = Rules.RESPAWN
         p.deaths++
         // Humans with lives to spare come back keeping half their land.
@@ -1087,6 +1174,132 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         return true
     }
 
+    // ------------------------------------------------------------------ beach balls
+
+    /** Every [Rules.BALL_EVERY] s a beach ball appears in open (unclaimed) land, up to [Rules.BALL_MAX]. */
+    private fun runBalls(dt: Float) {
+        for (b in balls) b.age += dt
+        ballT -= dt
+        if (ballT > 0f) return
+        ballT = Difficulty.current.ballEvery
+        if (balls.size >= Rules.BALL_MAX) return
+        repeat(BALL_TRIES) {
+            val x = rng.nextFloat() * worldSize
+            val y = rng.nextFloat() * worldSize
+            if (!diskFree(x, y, BALL_CLEAR)) return@repeat
+            if (players.any { it.alive && hypot(it.x - x, it.y - y) < BALL_AWAY }) return@repeat
+            if (balls.any { hypot(it.x - x, it.y - y) < Rules.BALL_R * 2f }) return@repeat
+            // only the kinds this area has unlocked; beach balls stay the most common
+            val kinds = level.pickups
+            val type = if (rng.nextFloat() < 0.35f || kinds.size == 1) Pickups.BEACH else kinds[1 + rng.nextInt(kinds.size - 1)]
+            balls.add(Ball(x, y, 0f, type))
+            return
+        }
+    }
+
+    /** [p] touched a ball: it pops and the circle around it becomes [p]'s land. */
+    private fun popBalls(p: Player) {
+        if (balls.isEmpty()) return
+        val it = balls.iterator()
+        while (it.hasNext()) {
+            val b = it.next()
+            if (hypot(b.x - p.x, b.y - p.y) > Rules.BALL_TOUCH) continue
+            it.remove()
+            when (b.type) {
+                Pickups.BEACH -> claimCircle(p, b.x, b.y)
+                Pickups.BONE -> p.zoom = Rules.ZOOM_TIME
+                Pickups.BUBBLE -> { p.bubble = Rules.BUBBLE_TIME; p.protect = max(p.protect, Rules.BUBBLE_TIME) }
+                else -> yarns.add(Yarn(p.id, b.x, b.y, p.angle).also { y -> y.add(b.x, b.y) })
+            }
+            addFx(FxType.PICKUP, b.x, b.y, p.id, b.type)
+        }
+    }
+
+    /** Rolling yarn balls lay their owner's trail; they bounce off edges and stop after a while. */
+    private fun rollYarns(dt: Float) {
+        val it = yarns.iterator()
+        while (it.hasNext()) {
+            val y = it.next()
+            val o = player(y.owner)
+            if (o == null || !o.alive) { it.remove(); continue }
+            if (!y.rolling) continue
+            y.t += dt
+            if (y.t > Rules.YARN_TIME) {
+                // done: whatever the strip closed off against your land is yours too
+                it.remove()
+                if (o.trailCells.isEmpty()) capture(o)
+                continue
+            }
+            var step = Rules.YARN_SPEED * dt
+            while (step > 0f) {
+                val d = min(step, 0.1f)
+                step -= d
+                var nx = y.x + cos(y.angle) * d
+                var ny = y.y + sin(y.angle) * d
+                if (!insideMap(nx, ny)) {
+                    // bounce: turn back off the edge
+                    y.angle = wrapAngle(y.angle + PI.toFloat() * (0.8f + rng.nextFloat() * 0.4f))
+                    nx = y.x; ny = y.y
+                }
+                y.x = nx; y.y = ny
+                claimStrip(o, nx, ny)
+                if (hypot(nx - y.pts[y.n - 2], ny - y.pts[y.n - 1]) >= 0.15f) y.add(nx, ny)
+            }
+        }
+    }
+
+    /** A rolling yarn ball claims a strip of land for [p] at (x, y) — land, not trail, so nobody can cut it. */
+    private fun claimStrip(p: Player, x0: Float, y0: Float) {
+        val gx = (x0 * res).toInt()
+        val gy = (y0 * res).toInt()
+        val rr = YARN_STRIP * res
+        val ri = ceil(rr).toInt()
+        for (dy in -ri..ri) for (dx in -ri..ri) {
+            if (dx * dx + dy * dy > rr * rr + 0.3f) continue
+            val x = gx + dx
+            val y = gy + dy
+            if (x < 0 || y < 0 || x >= gw || y >= gh) continue
+            val i = y * gw + x
+            if (mask[i] && trail[i].toInt() != p.id) setOwner(i, p.id)
+        }
+    }
+
+    /** One rival at a time glows gold; catching it pays out a circle of bonus land. */
+    private fun runGolden(dt: Float) {
+        if (players.any { it.golden && it.alive }) return
+        goldT -= dt
+        if (goldT > 0f) return
+        goldT = Rules.GOLD_AGAIN
+        val pick = players.filter { it.brain != null && it.alive && !it.out }.randomOrNull(rng) ?: return
+        pick.golden = true
+        addFx(FxType.GOLD_NEW, pick.x, pick.y, pick.id)
+    }
+
+    private fun claimCircle(p: Player, cx: Float, cy: Float) {
+        val before = counts[p.id]
+        val r = Rules.BALL_R * res
+        val gx = (cx * res).toInt()
+        val gy = (cy * res).toInt()
+        val ri = ceil(r).toInt()
+        for (dy in -ri..ri) for (dx in -ri..ri) {
+            if (dx * dx + dy * dy > r * r) continue
+            val x = gx + dx
+            val y = gy + dy
+            if (x < 0 || y < 0 || x >= gw || y >= gh) continue
+            val i = y * gw + x
+            if (mask[i]) setOwner(i, p.id)
+        }
+        addFx(FxType.BALL, cx, cy, p.id, counts[p.id] - before)
+        checkWipes(p)
+    }
+
+    /** Bonus land for catching the golden pet (same circle as a beach ball). */
+    private fun goldenBonus(p: Player, cx: Float, cy: Float) {
+        val before = counts[p.id]
+        claimCircle(p, cx, cy)
+        addFx(FxType.GOLD, cx, cy, p.id, counts[p.id] - before)
+    }
+
     private fun ageEffects(dt: Float) {
         blasts.removeAll { it.age += dt; it.age > 0.7f }
         feed.removeAll { it.age += dt; it.age > FEED_LIFE }
@@ -1095,6 +1308,10 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
 
     companion object {
         const val FEED_LIFE = 3f
+        private const val BALL_TRIES = 40
+        private const val YARN_STRIP = 0.55f // half-width of the land strip a yarn ball claims
+        private const val BALL_CLEAR = 1.6f // open ground needed around a new ball
+        private const val BALL_AWAY = 5f    // never drop a ball right next to a pet
         /** Owning this share of the land counts as the whole map (the rest is swept up). */
         const val COMPLETE = 0.99f
     }

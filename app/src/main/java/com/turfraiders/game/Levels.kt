@@ -24,13 +24,32 @@ class Level(
     val shape: (Float, Float) -> Boolean, // u, v in [-1, 1]
 ) {
     /** Lives for the human in the Pet World (party matches always use 1). */
-    val lives get() = when { id <= 1 -> 3; id <= 3 -> 2; else -> 1 }
+    val lives get() = (when { id <= 1 -> 3; id <= 3 -> 2; else -> 1 } + Difficulty.current.livesAdd).coerceIn(1, 4)
     /** Seconds after the start before any bot may go hunting. */
-    val huntDelay get() = when (id) { 0 -> 25f; 1 -> 15f; 2 -> 8f; else -> 0f }
+    val huntDelay get() = ((if (id == 0) 25f else 10f) + Difficulty.current.huntDelayAdd).coerceAtLeast(3f) // area 1 gentlest
     /** Bots move a little slower than you, most of all early on. */
-    val botSpeed get() = when (id) { 0 -> 0.75f; 1 -> 0.8f; 2 -> 0.85f; 3 -> 0.88f; 4 -> 0.9f; 5 -> 0.92f; else -> 0.95f }
+    val botSpeed get() =
+        (when (id) { 0 -> 0.75f; 1 -> 0.8f; 2 -> 0.85f; 3 -> 0.88f; 4 -> 0.9f; 5 -> 0.92f; else -> 0.95f } * Difficulty.current.speedMul)
+            .coerceAtMost(1f)
     /** Scales a bot's urge to hunt when the prey is a human. */
-    val huntHumanMul get() = when (id) { 0 -> 0.1f; 1 -> 0.25f; 2 -> 0.6f; else -> 1f }
+    val huntHumanMul get() = (if (id == 0) 0.1f else 1f) * Difficulty.current.huntMul // from area 2 on, you're the main target
+    /** Power-ups unlock as you travel: one new kind per area (the golden pet from area 5). */
+    val pickups: IntArray get() = when (id) {
+        0 -> intArrayOf(Pickups.BEACH)
+        1 -> intArrayOf(Pickups.BEACH, Pickups.BONE)
+        2 -> intArrayOf(Pickups.BEACH, Pickups.BONE, Pickups.BUBBLE)
+        else -> intArrayOf(Pickups.BEACH, Pickups.BONE, Pickups.BUBBLE, Pickups.YARN)
+    }
+    val golden get() = id >= 4
+    /** What this area introduces (a Pickups type, [GOLDEN], or -1). */
+    val introduces get() = when (id) { 0 -> Pickups.BEACH; 1 -> Pickups.BONE; 2 -> Pickups.BUBBLE; 3 -> Pickups.YARN; 4 -> GOLDEN; else -> -1 }
+
+    /** Bot cleverness after the chosen difficulty. */
+    val botSkill get() = (skill + Difficulty.current.skillAdd).coerceIn(0.1f, 1f)
+    /** Rivals in the area after the chosen difficulty. */
+    val botCount get() = (bots + Difficulty.current.botsAdd).coerceAtLeast(1)
+
+    companion object { const val GOLDEN = 99 }
 
     fun buildMask(n: Int): BooleanArray {
         val m = BooleanArray(n * n)

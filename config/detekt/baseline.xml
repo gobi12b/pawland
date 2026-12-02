@@ -2,12 +2,15 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
+    <ID>ComplexCondition:Bot.kt$Bot$o !== p &amp;&amp; b != null &amp;&amp; b.preyId == q.id &amp;&amp; (b.mode == HUNT || b.mode == COUNTER || b.mode == SHADOW)</ID>
     <ID>ComplexCondition:EngineTest.kt$EngineTest$e.mask[i] &amp;&amp; e.owner[i].toInt() == 0 &amp;&amp; e.insideMap(x - 2f, y) &amp;&amp; e.insideMap(x + 2f, y) &amp;&amp; e.owner[e.cellAt(x + 0.4f, y)].toInt() == 0 &amp;&amp; e.owner[e.cellAt(x - 0.4f, y)].toInt() == 0</ID>
     <ID>ComplexCondition:GameView.kt$GameView$me != null &amp;&amp; me.alive &amp;&amp; me.started &amp;&amp; !e.over &amp;&amp; !(paused &amp;&amp; session.canPause)</ID>
     <ID>ComplexCondition:GameView.kt$GameView$me == null || !me.alive || me.started || e.startDelay &gt; 0f || e.over || tutStep &gt;= 0 || goT &gt; 0f</ID>
     <ID>ComplexCondition:GameView.kt$GameView$p !== me &amp;&amp; (me == null || !me.alive || hypot(p.rx - me.rx, p.ry - me.ry) &gt; 6f) &amp;&amp; !(p === threatWho &amp;&amp; threatShown)</ID>
     <ID>CyclomaticComplexMethod:Audio.kt$Audio$private fun renderSfx(id: Int): ShortArray</ID>
     <ID>CyclomaticComplexMethod:Bot.kt$Bot$fun think(e: Engine, p: Player, dt: Float)</ID>
+    <ID>CyclomaticComplexMethod:Bot.kt$Bot$private fun bestIntercept(e: Engine, p: Player, speed: Float): Triple&lt;Player, Float, Pair&lt;Float, Float&gt;&gt;?</ID>
+    <ID>CyclomaticComplexMethod:Bot.kt$Bot$private fun opportunity(e: Engine, p: Player, n: Int, tHome: Float): Float</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$fun ko(p: Player, killer: Player?, msg: String, inherit: Boolean = false, whole: Boolean = false)</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$fun update(dt: Float)</ID>
     <ID>CyclomaticComplexMethod:Engine.kt$Engine$internal fun capture(p: Player)</ID>
@@ -21,11 +24,10 @@
     <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun drawThreatMarks(c: Canvas, e: Engine, me: Player?)</ID>
     <ID>CyclomaticComplexMethod:GameView.kt$GameView$private fun processFx(e: Engine, me: Player?)</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun showLevels()</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun showMenu()</ID>
     <ID>CyclomaticComplexMethod:Pets.kt$PetPainter$fun draw( c: Canvas, kind: Int, cx: Float, footY: Float, s: Float, accent: Int, hx0: Float, hy0: Float, phase: Float, moving: Float, time: Float = 0f, mood: Int = Species.MOOD_NORMAL, shadow: Boolean = true, jump: Float = -1f, dance: Boolean = false, )</ID>
     <ID>CyclomaticComplexMethod:Pets.kt$PetPainter$private fun face(c: Canvas, k: Int, fxc: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, side: Float, time: Float, mood: Int)</ID>
     <ID>CyclomaticComplexMethod:Rails.kt$Rails$private fun build(e: Engine)</ID>
-    <ID>EmptyElseBlock:GameView.kt$GameView$if (d &lt; best) { best = d; bx = tl.d[k]; by = tl.d[k + 1] }</ID>
-    <ID>EmptyElseBlock:GameView.kt$GameView$if (steerId &gt;= 0) session.release()</ID>
     <ID>EmptyFunctionBlock:GameView.kt$GameView${}</ID>
     <ID>EmptyFunctionBlock:Look.kt$Look.Backdrop${}</ID>
     <ID>EmptyFunctionBlock:Look.kt$Look.BoneBg${}</ID>
@@ -37,6 +39,7 @@
     <ID>LargeClass:EngineTest.kt$EngineTest</ID>
     <ID>LargeClass:GameView.kt$GameView : SurfaceViewCallback</ID>
     <ID>LargeClass:MainActivity.kt$MainActivity : Activity</ID>
+    <ID>LongMethod:Bot.kt$Bot$fun think(e: Engine, p: Player, dt: Float)</ID>
     <ID>LongMethod:GameView.kt$GameView$private fun drawFrame(c: Canvas, realDt: Float)</ID>
     <ID>LongMethod:GameView.kt$GameView$private fun drawHud(c: Canvas, e: Engine, me: Player?, dt: Float)</ID>
     <ID>LongMethod:Pets.kt$PetPainter$private fun face(c: Canvas, k: Int, fxc: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int, fx: Float, side: Float, time: Float, mood: Int)</ID>
@@ -48,20 +51,25 @@
     <ID>LongParameterList:Pets.kt$PetPainter$(c: Canvas, k: Int, tx: Float, ty: Float, s: Float, fur: Int, dark: Int, hx: Float, phase: Float, moving: Float)</ID>
     <ID>LoopWithTooManyJumpStatements:Bot.kt$Bot$for</ID>
     <ID>LoopWithTooManyJumpStatements:Engine.kt$Engine$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Engine.kt$Engine$while</ID>
     <ID>LoopWithTooManyJumpStatements:EngineTest.kt$EngineTest$for</ID>
     <ID>LoopWithTooManyJumpStatements:GameView.kt$GameView$for</ID>
     <ID>LoopWithTooManyJumpStatements:GameView.kt$GameView$while</ID>
     <ID>LoopWithTooManyJumpStatements:Net.kt$LanHost$while</ID>
     <ID>LoopWithTooManyJumpStatements:Rails.kt$Rails$for</ID>
     <ID>LoopWithTooManyJumpStatements:Rails.kt$Rails$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Updater.kt$Updater$for</ID>
     <ID>PrintStackTrace:GameView.kt$GameView$e</ID>
     <ID>SwallowedException:Audio.kt$Audio$e: Exception</ID>
-    <ID>SwallowedException:Net.kt$LanClient$e: Exception</ID>
+    <ID>SwallowedException:MainActivity.kt$MainActivity$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Audio.kt$Audio$e: Exception</ID>
     <ID>TooGenericExceptionCaught:GameView.kt$GameView$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MainActivity.kt$MainActivity$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Net.kt$LanClient$e: Exception</ID>
     <ID>TooManyFunctions:Audio.kt$Audio</ID>
     <ID>TooManyFunctions:GameView.kt$GameView : SurfaceViewCallback</ID>
+    <ID>TooManyFunctions:NetUtil.kt$NetUtil</ID>
+    <ID>TooManyFunctions:Qr.kt$Qr</ID>
     <ID>UnusedParameter:Bot.kt$Bot$tHome: Float</ID>
     <ID>UnusedParameter:GameView.kt$GameView$dt: Float</ID>
     <ID>UnusedParameter:Pets.kt$PetPainter$moving: Float</ID>

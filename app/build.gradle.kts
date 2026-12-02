@@ -9,6 +9,16 @@ plugins {
 val appVersionName = providers.gradleProperty("versionName").orElse("0.0.0-local")
 val appVersionCode = providers.gradleProperty("versionCode").map { it.toInt() }.orElse(1)
 
+// Release versions (1.2.3 or 1.2.3-beta[.N]) get a versionCode derived from the name, so local and
+// CI builds of the same version agree and every newer version installs as an update:
+// ((major*10000 + minor*100 + patch) * 100) + (beta N, or 99 for the final release).
+fun codeForName(name: String): Int? {
+    val m = Regex("""^(\d+)\.(\d+)\.(\d+)(-beta(?:\.(\d+))?)?$""").matchEntire(name) ?: return null
+    val core = m.groupValues[1].toInt() * 10000 + m.groupValues[2].toInt() * 100 + m.groupValues[3].toInt()
+    val tail = if (m.groupValues[4].isEmpty()) 99 else (m.groupValues[5].toIntOrNull() ?: 0)
+    return core * 100 + tail
+}
+
 // ---------------------------------------------------------------------------
 // Release signing: used only when ALL of these environment variables are set
 // (CI decodes the SIGNING_KEYSTORE_BASE64 secret into SIGNING_STORE_FILE).
@@ -35,7 +45,7 @@ android {
         applicationId = "com.turfraiders.game"
         minSdk = 24
         targetSdk = 37
-        versionCode = appVersionCode.get()
+        versionCode = codeForName(appVersionName.get()) ?: appVersionCode.get()
         versionName = appVersionName.get()
     }
 
@@ -54,6 +64,8 @@ android {
         release {
             // Shrink, optimize and strip unused code/resources for a tiny APK.
             isMinifyEnabled = true
+            // keep the APK free of build-machine details (no VCS revision file)
+            vcsInfo.include = false
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Real key when the signing secrets are present, else the debug key

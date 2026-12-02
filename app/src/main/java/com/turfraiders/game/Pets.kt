@@ -583,8 +583,8 @@ class PetPainter {
  */
 class PetView(ctx: Context) : android.view.View(ctx) {
     var kind = 0
-        set(v) { field = v; invalidate() }
-    var accent = PALETTE[0]
+        set(v) { field = v; accent = PET_COLORS[v.coerceIn(0, PET_COLORS.size - 1)]; invalidate() }
+    var accent = PET_COLORS[0]
     var tag = 0
     var dance = false
     private val painter = PetPainter()
