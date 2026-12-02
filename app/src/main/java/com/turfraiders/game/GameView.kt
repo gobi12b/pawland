@@ -3,6 +3,8 @@ package com.turfraiders.game
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Matrix
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -53,7 +55,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     // 45-degree view: the ground is drawn through a fixed perspective matrix; pets,
     // names and effects are projected to a screen point and drawn upright (billboards).
-    private val tilt = prefs.getBoolean("view3d", true)
+    private val tilt = true // the tilted 3D view is the game's look
     private val tiltM = android.graphics.Matrix()
     private val tiltInv = android.graphics.Matrix()
     private var projL = 1f
@@ -600,6 +602,8 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         drawTutorialWorld(c)
         drawBlasts(c, e)
         drawGroundMarks(c, e, me)
+        drawBalls(c, e)
+        drawYarns(c, e)
         drawPlayers(c, e, me)
         drawCaught(c, realDt) // real time: not slowed by slow-mo nor frozen by cards
         updateParticles(dt)
@@ -634,7 +638,18 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             lastTick = 0
             goT = 0.6f
             Audio.play(Sfx.GO)
+            introducePower()
         }
+    }
+
+    /** The first time you play an area, a banner introduces the power-up it unlocks. */
+    private fun introducePower() {
+        if (session !is LocalSession) return
+        val k = level.introduces
+        if (k < 0 || prefs.getBoolean("introduced_${level.id}", false)) return
+        prefs.edit().putBoolean("introduced_${level.id}", true).apply()
+        if (k == Level.GOLDEN) powerBanner("New: 👑 Golden pet", "A rival wears a crown. Catch it for bonus land!")
+        else powerBanner("New: " + Pickups.title[k].removeSuffix("!"), Pickups.hint[k])
     }
 
     private fun updateTutorial(e: Engine, me: Player?, dt: Float) {
@@ -646,12 +661,12 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 if (tutSteer >= 1.2f) { tutStep = 1; tutT = 0f; Audio.play(Sfx.STAR, 0.6f) }
             }
             1 -> if (me.captures > 0) { tutStep = 2; tutT = 0f }
-            2 -> {
-                if (tutT > 1.5f) e.freezeBots = false
-                if (tutT > 4.5f) {
-                    tutStep = -1
-                    prefs.edit().putBoolean("tutorialDone", true).apply()
-                }
+            2 -> if (tutT > 3f) { tutStep = 3; tutT = 0f; Audio.play(Sfx.STAR, 0.8f) }
+            3 -> if (tutT > 1.8f) {
+                // the quick demo is over: off to the main menu (bots never woke up)
+                tutStep = -1
+                prefs.edit().putBoolean("tutorialDone", true).apply()
+                post { listener.onAction("menu") }
             }
         }
         if (e.over) { tutStep = -1; e.freezeBots = false }
@@ -677,7 +692,8 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         val msg = when (tutStep) {
             0 -> "Hold anywhere and drag to steer"
             1 -> "Leave your land…\nand come back to claim it!"
-            else -> "Careful! If anyone touches your\ntrail, you're caught 🐾"
+            2 -> "Careful! If anyone touches your\ntrail, you're caught 🐾"
+            else -> "You're ready! 🎉"
         }
         if (tutStep == 0) drawGhostFinger(c)
         val lines = msg.split("\n")
@@ -896,6 +912,30 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         c.save(); c.translate(0f, (if (tilt) 0.45f else 0.28f) * e.res); c.drawPath(tp, fill); c.restore()
         fill.color = base[id]
         c.drawPath(tp, fill)
+        // a soft, pet-themed pattern on the land (white at low alpha, so it tints with the colour)
+        val kind = e.player(id)?.char ?: return
+        patternPaint.shader = patternFor(kind, e.res)
+        c.drawPath(tp, patternPaint)
+    }
+
+    private val patternPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val patterns = arrayOfNulls<BitmapShader>(8)
+
+    /** One cached repeating tile per pet: two small motifs, staggered and tilted. */
+    private fun patternFor(kind: Int, res: Int): BitmapShader {
+        val k = kind.coerceIn(0, 7)
+        patterns[k]?.let { return it }
+        val px = 160
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val pnt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x30FFFFFF }
+        Motifs.draw(cv, k, px * 0.27f, px * 0.3f, px * 0.15f, -18f, pnt)
+        Motifs.draw(cv, k, px * 0.77f, px * 0.78f, px * 0.15f, 22f, pnt)
+        val sh = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        val sc = PATTERN_TILE_U * res / px
+        sh.setLocalMatrix(Matrix().apply { setScale(sc, sc) })
+        patterns[k] = sh
+        return sh
     }
 
     /**
@@ -1127,6 +1167,136 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         c.restore()
     }
 
+    private val ballDash = DashPathEffect(floatArrayOf(0.45f, 0.35f), 0f)
+
+    /** Beach balls: a soft dashed ring on the ground shows what popping it claims; the ball bobs above. */
+    private fun drawBalls(c: Canvas, e: Engine) {
+        if (e.balls.isEmpty()) return
+        worldTransform(c)
+        dashed.color = 0x66FFFFFF
+        dashed.strokeWidth = 0.09f
+        dashed.pathEffect = ballDash
+        for (b in e.balls) if (b.type == Pickups.BEACH && onScreen(b.x, b.y, Rules.BALL_R)) {
+            c.drawCircle(b.x, b.y, Rules.BALL_R * min(1f, b.age / 0.4f), dashed)
+        }
+        dashed.pathEffect = null
+        c.restore()
+        for (b in e.balls) {
+            if (!onScreen(b.x, b.y)) continue
+            project(b.x, b.y)
+            val grow = min(1f, b.age / 0.4f).let { 1f + 1.7f * (it - 1f) * (it - 1f) * (it - 1f) + 0.7f * (it - 1f) * (it - 1f) }
+            val r = 0.75f * u * pK * grow
+            val bob = sin(clock * 3.5f + b.x) * r * (if (Comfort.reduce) 0.05f else 0.15f)
+            fill.color = 0x33000000
+            tmp.set(pX - r * 0.9f, pY - r * 0.22f, pX + r * 0.9f, pY + r * 0.22f)
+            c.drawOval(tmp, fill)
+            val cx = pX
+            val cy = pY - r * 1.15f - bob
+            if (b.type != Pickups.BEACH) {
+                // a soft badge with the power-up's icon
+                fill.color = 0xF2FFF8E7.toInt()
+                c.drawCircle(cx, cy, r, fill)
+                stroke.color = PICK_RING[b.type]
+                stroke.strokeWidth = r * 0.14f
+                c.drawCircle(cx, cy, r, stroke)
+                emoji.textSize = r * 1.15f
+                c.drawText(Pickups.icon[b.type], cx, cy + r * 0.4f, emoji)
+                continue
+            }
+            tmp.set(cx - r, cy - r, cx + r, cy + r)
+            val spin = if (Comfort.reduce) 0f else clock * 50f
+            for (k in 0 until 6) {
+                fill.color = BALL_COLORS[k]
+                c.drawArc(tmp, spin + k * 60f, 60f, true, fill)
+            }
+            fill.color = Color.WHITE
+            c.drawCircle(cx, cy, r * 0.18f, fill)
+            fill.color = 0x66FFFFFF
+            c.drawCircle(cx - r * 0.35f, cy - r * 0.38f, r * 0.22f, fill)
+            stroke.color = 0xFF2E3440.toInt()
+            stroke.strokeWidth = r * 0.07f
+            c.drawCircle(cx, cy, r, stroke)
+        }
+    }
+
+    /** Rolling yarn balls (the land they claim is drawn as normal territory). */
+    private fun drawYarns(c: Canvas, e: Engine) {
+        if (e.yarns.isEmpty()) return
+        for (y in e.yarns) {
+            if (!y.rolling || !onScreen(y.x, y.y)) continue
+            project(y.x, y.y)
+            val r = 0.45f * u * pK
+            val cy = pY - r
+            fill.color = 0xFFFF85C0.toInt()
+            c.drawCircle(pX, cy, r, fill)
+            stroke.color = 0xFFC2185B.toInt()
+            stroke.strokeWidth = r * 0.1f
+            val spin = if (Comfort.reduce) 0f else y.t * 400f
+            for (k in 0 until 3) {
+                tmp.set(pX - r * (0.9f - k * 0.25f), cy - r * 0.5f, pX + r * (0.9f - k * 0.25f), cy + r * 0.5f)
+                c.save(); c.rotate(spin + k * 60f, pX, cy); c.drawOval(tmp, stroke); c.restore()
+            }
+            c.drawCircle(pX, cy, r, stroke)
+        }
+    }
+
+    /** Bubble bath, golden glow and zoomies drawn around a pet. */
+    private fun drawPowerFx(c: Canvas, p: Player, cx: Float, foot: Float, s: Float) {
+        if (p.golden) {
+            tmp.set(cx - s * 0.95f, foot - s * 0.33f, cx + s * 0.95f, foot + s * 0.33f)
+            fill.color = 0x66FFD166
+            c.drawOval(tmp, fill)
+            emoji.textSize = s * 0.7f
+            val bob = if (Comfort.reduce) 0f else sin(clock * 3f) * s * 0.05f
+            c.drawText("👑", cx, foot - s * 1.9f + bob, emoji)
+        }
+        if (p.bubble > 0f) {
+            val fade = min(1f, p.bubble / 0.6f)
+            val wob = if (Comfort.reduce) 0f else sin(clock * 4f) * s * 0.03f
+            fill.color = ((0x38 * fade).toInt() shl 24) or 0xBDE0FE
+            c.drawCircle(cx, foot - s * 0.75f, s * 1.05f + wob, fill)
+            stroke.color = ((0xC0 * fade).toInt() shl 24) or 0xFFFFFF
+            stroke.strokeWidth = s * 0.05f
+            c.drawCircle(cx, foot - s * 0.75f, s * 1.05f + wob, stroke)
+            fill.color = ((0x99 * fade).toInt() shl 24) or 0xFFFFFF
+            c.drawCircle(cx - s * 0.4f, foot - s * 1.25f, s * 0.16f, fill)
+        }
+        if (p.zoom > 0f && !Comfort.reduce && rnd.nextFloat() < 0.6f) {
+            // speed lines streaming off behind
+            spawn(1, p.x - cos(p.angle) * 0.4f, p.y - sin(p.angle) * 0.4f,
+                -cos(p.angle) * 4f, -sin(p.angle) * 4f, 0.3f, 0.12f, 0xFFFFFFFF.toInt(), 0f)
+        }
+    }
+
+    // power-up name banner: title + short hint, ~1.8 s
+    private var pbTitle = ""
+    private var pbHint = ""
+    private var pbT = 99f
+
+    private fun powerBanner(title: String, hint: String) { pbTitle = title; pbHint = hint; pbT = 0f }
+
+    private fun drawPowerBanner(c: Canvas, top: Float, dt: Float) {
+        if (pbT > BANNER_TIME) return
+        pbT += dt
+        val a = min(1f, min(pbT / 0.2f, (BANNER_TIME - pbT) / 0.35f)).coerceIn(0f, 1f)
+        val pop = if (Comfort.reduce) 1f else min(1f, 0.85f + pbT / 0.2f * 0.15f)
+        c.saveLayerAlpha(null, (a * 255).toInt())
+        c.save(); c.scale(pop, pop, vw / 2, top)
+        text.textSize = 22 * dp
+        val tw = text.measureText(pbTitle)
+        text.textSize = 13 * dp
+        val hw = text.measureText(pbHint)
+        val w = max(tw, hw) + 36 * dp
+        pill(c, vw / 2 - w / 2, top - 8 * dp, vw / 2 + w / 2, top + 50 * dp, 0xE00B4A42.toInt())
+        outlined(c, pbTitle, vw / 2, top + 18 * dp, 22 * dp, Look.SUN)
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = 13 * dp
+        text.color = Look.CREAM
+        c.drawText(pbHint, vw / 2, top + 40 * dp, text)
+        c.restore()
+        c.restore()
+    }
+
     private val drawOrder = ArrayList<Player>()
 
     private val pets = PetPainter()
@@ -1230,6 +1400,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             // a little cheer (jump) right after a capture
             pets.draw(c, p.char, cx, foot, s, p.color, hx, hy, walk[id], moveAmt[id], clock + id * 1.37f, mood,
                 jump = if (sinceCap < 0.6f) sinceCap / 0.6f else -1f)
+            drawPowerFx(c, p, cx, foot, s)
             // edge glide: a little soft dust behind (sparse, calm)
             if (p.glide > 1.3f) {
                 dustT[id] -= dt
@@ -1511,6 +1682,56 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                     if (f.who == myId) onMyCapture(e, f, col)
                     else if (near) burst(f.x, f.y, 10, col, 4f, 0.22f)
                 }
+                FxType.BALL -> {
+                    // the ball bursts: confetti + the claimed circle wipes in from the ball
+                    terr[f.who]?.let { oldTerr[f.who] = Path(it) }
+                    revT[f.who] = 0f
+                    revX[f.who] = f.x; revY[f.who] = f.y
+                    revR[f.who] = Rules.BALL_R + 0.5f
+                    capT[f.who] = clock
+                    if (f.who == myId) {
+                        Audio.play(Sfx.POP)
+                        for (k in 0 until 6) burst(f.x, f.y - 0.6f, 6, BALL_COLORS[k], 6f, 0.28f, 1.1f)
+                        ring(f.x, f.y, 18, 0xFFFFFFFF.toInt(), 6f)
+                    }
+                    if (f.who == myId) {
+                        powerBanner(Pickups.title[Pickups.BEACH], Pickups.hint[Pickups.BEACH])
+                        haptic(confirmHaptic)
+                    }
+                }
+                FxType.PICKUP -> {
+                    // only your own pickups get the burst, sound and banner; a rival's is silent
+                    if (f.who == myId) {
+                        burst(f.x, f.y - 0.6f, 14, PICK_RING[f.value.coerceIn(0, 3)], 4f, 0.24f, 0.8f)
+                        powerBanner(Pickups.title[f.value.coerceIn(0, 3)], Pickups.hint[f.value.coerceIn(0, 3)])
+                        val snd = when (f.value) { Pickups.BONE -> Sfx.ZOOM; Pickups.BUBBLE -> Sfx.BUBBLE; Pickups.YARN -> Sfx.YARN; else -> -1 }
+                        if (snd >= 0) Audio.play(snd)
+                        haptic(confirmHaptic)
+                    }
+                }
+                FxType.GOLD_NEW -> {
+                    val g = e.player(f.who)
+                    if (g != null) {
+                        powerBanner("👑 Golden pet: ${g.name}", "Catch it for bonus land")
+                        Audio.play(Sfx.GOLD, 0.7f)
+                    }
+                }
+                FxType.GOLD -> {
+                    terr[f.who]?.let { oldTerr[f.who] = Path(it) }
+                    revT[f.who] = 0f
+                    revX[f.who] = f.x; revY[f.who] = f.y
+                    revR[f.who] = Rules.BALL_R + 0.5f
+                    capT[f.who] = clock
+                    if (near || f.who == myId) {
+                        for (k in 0 until 3) burst(f.x, f.y - 0.6f, 10, 0xFFFFD166.toInt(), 6f, 0.3f, 1.2f)
+                        ring(f.x, f.y, 20, 0xFFFFD166.toInt(), 7f)
+                    }
+                    if (f.who == myId) {
+                        powerBanner("👑 Golden catch!", "Bonus land is yours")
+                        Audio.play(Sfx.GOLD)
+                        haptic(confirmHaptic)
+                    }
+                }
                 FxType.SURROUND -> {
                     // one short callout; the KO that follows brings the catch sound and the land wipe
                     if (f.value == myId) { texts.add(FloatText(f.x, f.y - 1.2f, "Surrounded!", 0xFFFFD166.toInt(), 18f)); lastSurroundT = clock }
@@ -1568,7 +1789,13 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         bounceT = 0f
         bounceX = f.x; bounceY = f.y
         // calm by default: the land wipe, a rising chime and a tick; words only for a rare big claim
-        if (pct >= 8f) texts.add(FloatText(f.x, f.y - 0.5f, "Big claim!", 0xFFFFFFFF.toInt(), 18f))
+        // juicy pet words for bigger claims: your pet's own word, bigger and golder as the claim grows
+        val char = e.player(session.myId)?.char ?: 0
+        when {
+            pct >= 10f -> texts.add(FloatText(f.x, f.y - 0.5f, CLAIM_HUGE[rnd.nextInt(CLAIM_HUGE.size)], 0xFFFFD166.toInt(), 26f))
+            pct >= 6f -> texts.add(FloatText(f.x, f.y - 0.5f, CLAIM_PET[char.coerceIn(0, 7)], 0xFFFFD166.toInt(), 22f))
+            pct >= 3f -> texts.add(FloatText(f.x, f.y - 0.5f, CLAIM_NICE[rnd.nextInt(CLAIM_NICE.size)], 0xFFFFFFFF.toInt(), 18f))
+        }
         if (pct >= 5f) e.player(session.myId)?.let { Audio.play(Sfx.PET + it.char, 0.5f) } // your pet cheers
         if (clock - nearMissT < 3f) { nearMissT = -99f; Audio.play(Sfx.WHOOSH, 0.6f) }
         burst(f.x, f.y, (6 + f.value / 60).coerceAtMost(14), col, 4f, 0.24f)
@@ -1743,6 +1970,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             fy += 24 * dp
         }
 
+        drawPowerBanner(c, top + 130 * dp, dt)
         drawMinimap(c, e, me, dt)
         drawJoystick(c, e, me)
         drawTutorialHud(c)
@@ -2244,6 +2472,22 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     }
 
     companion object {
+        private const val PATTERN_TILE_U = 2.6f // world units per pattern tile
+        /** Claim callouts: a few cute words for 3%+, your pet's own word for 6%+, big shouts for 10%+. */
+        private val CLAIM_NICE = arrayOf("Pawsome!", "Treat time!", "Good pet!", "Yummy!", "Snack attack!", "Wiggle wiggle!")
+        private val CLAIM_PET = arrayOf(
+            "Hop-tastic! 🥕", "Purr-fect! 🐟", "Ruff ruff! 🦴", "Fox-tastic! 🍃",
+            "Bam-boo-tiful! 🎋", "Oink-credible! 🌸", "Egg-cellent! 🐣", "Ribbit-ing! 🪷",
+        )
+        private val CLAIM_HUGE = arrayOf("MEGA ZOOMIES! 🐾", "Top dog! 👑", "The cat's meow! ✨", "Fur-nomenal! 🎉", "Best pet ever! 💖")
+        private const val BANNER_TIME = 1.9f
+        /** Badge ring colours per power-up type. */
+        private val PICK_RING = intArrayOf(0xFFFF5A5F.toInt(), 0xFFF4A261.toInt(), 0xFF8FD3FF.toInt(), 0xFFFF85C0.toInt())
+        /** Beach-ball panels: red, white, blue, yellow, white, green. */
+        private val BALL_COLORS = intArrayOf(
+            0xFFFF5A5F.toInt(), 0xFFFFFFFF.toInt(), 0xFF3D8BFF.toInt(),
+            0xFFFFD166.toInt(), 0xFFFFFFFF.toInt(), 0xFF2EC4B6.toInt(),
+        )
         private const val TICK = Rules.COUNTDOWN / 3f
         private const val REVEAL = 0.3f
         private const val CAUGHT_ANIM = 1.2f        // length of the caught animation (s)

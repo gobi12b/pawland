@@ -18,14 +18,15 @@ abstract class GameSession {
     fun me(): Player? = engine.player(myId)
 }
 
-fun makeBots(e: Engine, count: Int, firstId: Int, colorStart: Int, skill: Float, avoidChars: Set<Int> = emptySet()) {
+fun makeBots(e: Engine, count: Int, firstId: Int, skill: Float, avoidChars: Set<Int> = emptySet()) {
     val names = BOT_NAMES.shuffled(e.rng)
     val chars = Characters.emoji.indices.filter { it !in avoidChars }.shuffled(e.rng)
     for (k in 0 until count) {
         val s = (skill + (e.rng.nextFloat() - 0.5f) * 0.3f).coerceIn(0.1f, 1f)
+        val ch = chars[k % chars.size]
         e.addPlayer(
-            firstId + k, names[k % names.size], PALETTE[(colorStart + k) % PALETTE.size],
-            chars[k % chars.size], Bot(e.rng.nextLong(), s),
+            firstId + k, names[k % names.size], petColor(ch, e.players.map { it.color }),
+            ch, Bot(e.rng.nextLong(), s),
         )
     }
 }
@@ -36,8 +37,8 @@ class LocalSession(val level: Level, name: String, char: Int) : GameSession() {
     override val myId = 1
 
     init {
-        engine.addPlayer(1, name, PALETTE[0], char).lives = level.lives
-        makeBots(engine, level.bots, 20, 1, level.skill, setOf(char))
+        engine.addPlayer(1, name, petColor(char, emptyList()), char).lives = level.lives
+        makeBots(engine, level.botCount, 20, level.botSkill, setOf(char))
         engine.fullCapture = true
         engine.timed = false
         engine.waitForStart = true
@@ -98,9 +99,9 @@ class HostSession(override val engine: Engine, private val host: LanHost) : Game
         fun buildEngine(myName: String, myChar: Int, host: LanHost, level: Level, bots: Int): Engine {
             val remotes = host.readyConns()
             val e = Engine(level)
-            e.addPlayer(1, myName, PALETTE[0], myChar)
-            remotes.forEachIndexed { k, c -> e.addPlayer(c.id, c.name, PALETTE[(k + 1) % PALETTE.size], c.char) }
-            makeBots(e, bots, 20, remotes.size + 1, level.skill, (remotes.map { it.char } + myChar).toSet())
+            e.addPlayer(1, myName, petColor(myChar, emptyList()), myChar)
+            for (c in remotes) e.addPlayer(c.id, c.name, petColor(c.char, e.players.map { it.color }), c.char)
+            makeBots(e, bots, 20, level.botSkill, (remotes.map { it.char } + myChar).toSet())
             e.trackDirty = true
             e.start()
             e.startDelay = Rules.COUNTDOWN

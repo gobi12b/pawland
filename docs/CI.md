@@ -195,6 +195,15 @@ required check; alerts show in Security → Code scanning and on PRs.
   `pull_request` runs; resolve the conflict (merge `main`). The `push` run of the same
   head commit reports the same check names, which also satisfy branch protection.
 
+## Check locally before pushing
+
+```
+JAVA_HOME=/snap/android-studio/current/jbr scripts/ci/check-local.sh        # ktlint gate + detekt (~30 s)
+JAVA_HOME=/snap/android-studio/current/jbr scripts/ci/check-local.sh --all  # + lintDebug + unit tests
+```
+Fix ktlint findings on your changed lines with `ktlint --format <file>` (binary in
+`~/.cache/pawland-ci-tools/`) or by hand.
+
 ## Maintaining baselines
 
 * Android Lint: fix the issue, or (deliberately) `./gradlew updateLintBaseline`.

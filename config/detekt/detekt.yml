@@ -16,6 +16,12 @@ style:
     max: 6
     excludeGuardClauses: true
 
+empty-blocks:
+  # detekt 1.23's parser reports false "empty else" blocks for the compact
+  # one-line `if (..) { a; b }` / `{ .. }; x += 1` style used in this code base.
+  EmptyElseBlock:
+    active: false
+
 complexity:
   TooManyFunctions:
     thresholdInFiles: 60

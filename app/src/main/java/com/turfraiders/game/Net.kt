@@ -11,9 +11,7 @@ import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.net.Inet4Address
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
@@ -34,7 +32,7 @@ object Msg {
 
     const val PORT = 47777
     const val SERVICE_TYPE = "_pawland._tcp."
-    const val PROTOCOL_VERSION = 7
+    const val PROTOCOL_VERSION = 9
 
     fun frame(type: Int, body: (DataOutputStream) -> Unit = {}): ByteArray {
         val payload = ByteArrayOutputStream(256)
@@ -56,27 +54,6 @@ object Msg {
         val buf = ByteArray(len)
         input.readFully(buf)
         return type to DataInputStream(buf.inputStream())
-    }
-
-    fun localIp(): String? {
-        try {
-            val candidates = ArrayList<String>()
-            for (ni in NetworkInterface.getNetworkInterfaces()) {
-                if (!ni.isUp || ni.isLoopback) continue
-                for (addr in ni.inetAddresses) {
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        val ip = addr.hostAddress ?: continue
-                        // Prefer Wi-Fi / hotspot interfaces over mobile data.
-                        if (ni.name.startsWith("wlan") || ni.name.startsWith("ap") || ni.name.startsWith("swlan")) return ip
-                        candidates.add(ip)
-                    }
-                }
-            }
-            return candidates.firstOrNull { it.startsWith("192.168.") || it.startsWith("10.") || it.startsWith("172.") }
-                ?: candidates.firstOrNull()
-        } catch (_: Exception) {
-            return null
-        }
     }
 }
 
@@ -104,6 +81,9 @@ object Wire {
             o.writeBoolean(p.sliding)
             o.writeFloat(p.respawn)
             o.writeFloat(p.protect)
+            o.writeFloat(p.zoom)
+            o.writeFloat(p.bubble)
+            o.writeBoolean(p.golden)
             o.writeShort(p.kills)
             o.writeInt(p.cells)
             o.writeUTF(p.lastKiller)
@@ -129,6 +109,15 @@ object Wire {
         for (f in e.feed) { o.writeUTF(f.text); o.writeInt(f.color); o.writeFloat(f.age); o.writeByte(f.victim) }
         o.writeByte(e.fx.size)
         for (f in e.fx) { o.writeInt(f.seq); o.writeByte(f.type); o.writeFloat(f.x); o.writeFloat(f.y); o.writeByte(f.who); o.writeInt(f.value); o.writeFloat(f.age) }
+        o.writeByte(e.balls.size)
+        for (b in e.balls) { o.writeFloat(b.x); o.writeFloat(b.y); o.writeFloat(b.age); o.writeByte(b.type) }
+        o.writeByte(e.yarns.size)
+        for (y in e.yarns) {
+            o.writeByte(y.owner); o.writeFloat(y.x); o.writeFloat(y.y); o.writeFloat(y.angle); o.writeBoolean(y.rolling)
+            val from = maxOf(0, y.n / 2 - 120) // the most recent 120 points are plenty to draw
+            o.writeShort(y.n / 2 - from)
+            for (k in from until y.n / 2) { o.writeFloat(y.pts[2 * k]); o.writeFloat(y.pts[2 * k + 1]) }
+        }
     }
 
     fun read(e: Engine, i: DataInputStream) {
@@ -158,6 +147,9 @@ object Wire {
             p.sliding = i.readBoolean()
             p.respawn = i.readFloat()
             p.protect = i.readFloat()
+            p.zoom = i.readFloat()
+            p.bubble = i.readFloat()
+            p.golden = i.readBoolean()
             p.kills = i.readShort().toInt()
             p.cells = i.readInt()
             p.lastKiller = i.readUTF()
@@ -193,6 +185,15 @@ object Wire {
             e.fx.add(Fx(i.readInt(), i.readUnsignedByte(), i.readFloat(), i.readFloat(), i.readUnsignedByte(), i.readInt(), i.readFloat()))
         }
         e.fxSeq = e.fx.lastOrNull()?.seq ?: e.fxSeq
+        e.balls.clear()
+        repeat(i.readUnsignedByte()) { e.balls.add(Ball(i.readFloat(), i.readFloat(), i.readFloat(), i.readUnsignedByte())) }
+        e.yarns.clear()
+        repeat(i.readUnsignedByte()) {
+            val y = Yarn(i.readUnsignedByte(), i.readFloat(), i.readFloat(), i.readFloat())
+            y.rolling = i.readBoolean()
+            repeat(i.readUnsignedShort()) { y.add(i.readFloat(), i.readFloat()) }
+            e.yarns.add(y)
+        }
     }
 }
 
@@ -285,7 +286,7 @@ class LanHost(private val ctx: Context, private val hostName: String, private va
                         c.name = body.readUTF().take(14).ifBlank { "Player ${c.id}" }
                         c.char = body.readUnsignedByte()
                         if (ver != Msg.PROTOCOL_VERSION) {
-                            send(c, Msg.frame(Msg.CLOSE) { it.writeUTF("Game version mismatch") })
+                            send(c, Msg.frame(Msg.CLOSE) { it.writeUTF("Different game versions: update Pawland on both phones") })
                             c.queue.offer(POISON)
                             return
                         }
@@ -340,7 +341,7 @@ class LanHost(private val ctx: Context, private val hostName: String, private va
             val mgr = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
             nsd = mgr
             val info = NsdServiceInfo().apply {
-                serviceName = "Heartland-$hostName"
+                serviceName = "Pawland-$hostName"
                 serviceType = Msg.SERVICE_TYPE
                 port = this@LanHost.port
             }
@@ -358,8 +359,17 @@ class LanHost(private val ctx: Context, private val hostName: String, private va
 }
 
 /** Wi-Fi LAN client: sends input, mirrors the host's game state. */
-class LanClient(private val host: String, private val port: Int, private val name: String, private val char: Int, private val events: Events) {
+class LanClient(
+    private val host: String,
+    private val port: Int,
+    private val name: String,
+    private val char: Int,
+    private val events: Events,
+    private val bind: ((Socket) -> Unit)? = null,
+) {
     interface Events {
+        /** The connection couldn't be opened at all; [error] says why. */
+        fun onFailed(error: Exception)
         fun onConnected(myId: Int)
         fun onLobby(players: List<LobbyEntry>, bots: Int, level: Int)
         fun onStart(engine: Engine)
@@ -380,11 +390,16 @@ class LanClient(private val host: String, private val port: Int, private val nam
         thread(name = "client", isDaemon = true) {
             val s = Socket()
             try {
-                s.connect(InetSocketAddress(host, port), 5000)
+                bind?.invoke(s)
+                s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
                 s.tcpNoDelay = true
                 socket = s
             } catch (e: Exception) {
-                finish("Couldn't reach $host:$port")
+                if (!closed) {
+                    closed = true
+                    try { s.close() } catch (_: Exception) {}
+                    main.post { events.onFailed(e) }
+                }
                 return@thread
             }
             thread(name = "client-w", isDaemon = true) {
@@ -457,6 +472,10 @@ class LanClient(private val host: String, private val port: Int, private val nam
         queue.offer(POISON)
         thread(isDaemon = true) { try { socket?.close() } catch (_: Exception) {} }
     }
+
+    private companion object {
+        const val CONNECT_TIMEOUT_MS = 6000
+    }
 }
 
 /** Finds hosts on the local network via DNS-SD (NsdManager). */
@@ -511,7 +530,7 @@ class LanDiscovery(private val ctx: Context, private val onChange: (List<Found>)
                         resolving = false
                         val addr = info.host?.hostAddress
                         if (addr != null && !stopped) {
-                            val display = info.serviceName.removePrefix("Heartland-")
+                            val display = info.serviceName.removePrefix("Pawland-").removePrefix("Heartland-")
                             found[info.serviceName] = Found(display, addr, info.port)
                             onChange(found.values.toList())
                         }
