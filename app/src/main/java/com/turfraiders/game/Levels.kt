@@ -26,11 +26,11 @@ class Level(
     /** Lives for the human in the Pet World (party matches always use 1). */
     val lives get() = when { id <= 1 -> 3; id <= 3 -> 2; else -> 1 }
     /** Seconds after the start before any bot may go hunting. */
-    val huntDelay get() = when (id) { 0 -> 25f; 1 -> 15f; 2 -> 8f; else -> 0f }
+    val huntDelay get() = if (id == 0) 25f else 10f // area 1 is gentle; elsewhere just the first 10 s
     /** Bots move a little slower than you, most of all early on. */
     val botSpeed get() = when (id) { 0 -> 0.75f; 1 -> 0.8f; 2 -> 0.85f; 3 -> 0.88f; 4 -> 0.9f; 5 -> 0.92f; else -> 0.95f }
     /** Scales a bot's urge to hunt when the prey is a human. */
-    val huntHumanMul get() = when (id) { 0 -> 0.1f; 1 -> 0.25f; 2 -> 0.6f; else -> 1f }
+    val huntHumanMul get() = if (id == 0) 0.1f else 1f // from area 2 on, you're the main target
 
     fun buildMask(n: Int): BooleanArray {
         val m = BooleanArray(n * n)

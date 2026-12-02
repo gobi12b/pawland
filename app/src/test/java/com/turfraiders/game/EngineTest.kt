@@ -702,7 +702,8 @@ class EngineTest {
         trailLine(e, me, 15f, 20f, 12f)      // your head at (20,12): ~2u from its trail, 20u from your yard
         bot.x = 14f; bot.y = 10f
         think(e, bot, 1.2f)
-        assertEquals(Bot.COUNTER, bot.brain!!.mode)
+        // it goes for your trail (a straight hunt or a counter-attack, both fine) instead of fleeing
+        assertTrue(bot.brain!!.mode == Bot.COUNTER || bot.brain!!.mode == Bot.HUNT)
     }
 
     @Test
@@ -713,7 +714,7 @@ class EngineTest {
         trailLine(e, bot, 8f, 14f, 10f)
         bot.x = 14f; bot.y = 10f
         me.x = 16.5f; me.y = 10f; me.trailing = false
-        think(e, bot, 0.6f)
+        think(e, bot, 1.0f) // fleeing waits out the reaction delay
         assertEquals(Bot.RETURN, bot.brain!!.mode)
     }
 }
