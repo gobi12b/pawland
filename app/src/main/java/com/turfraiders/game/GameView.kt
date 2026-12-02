@@ -1170,8 +1170,11 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 if (p.protect > 0f) { fill.color = 0x40FFFFFF; c.drawOval(tmp, fill) }
                 if (p === me) { stroke.color = Color.WHITE; stroke.strokeWidth = s * 0.07f; c.drawOval(tmp, stroke) }
             }
-            val mood = if (clock - capT[id] < 1.2f) Species.MOOD_HAPPY else Species.MOOD_NORMAL
-            pets.draw(c, p.char, cx, foot, s, p.color, hx, hy, walk[id], moveAmt[id], clock + id * 1.37f, mood)
+            val sinceCap = clock - capT[id]
+            val mood = if (sinceCap < 1.2f) Species.MOOD_HAPPY else Species.MOOD_NORMAL
+            // a little cheer (jump) right after a capture
+            pets.draw(c, p.char, cx, foot, s, p.color, hx, hy, walk[id], moveAmt[id], clock + id * 1.37f, mood,
+                jump = if (sinceCap < 0.6f) sinceCap / 0.6f else -1f)
             // edge glide: a little soft dust behind (sparse, calm)
             if (p.glide > 1.3f) {
                 dustT[id] -= dt
@@ -1495,7 +1498,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             endSoundPlayed = true
             val won = e.winnerId == myId
             Audio.play(if (won) Sfx.WIN else Sfx.LOSE)
-            if (won) Audio.duck()
+            if (won) { Audio.duck(); me?.let { Audio.play(Sfx.PET + it.char, 0.8f) } }
             if (won && me != null) burst(me.rx, me.ry, 30, 0xFFFFD166.toInt(), 7f, 0.25f, 1.6f)
         }
     }
@@ -1510,6 +1513,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         bounceX = f.x; bounceY = f.y
         // calm by default: the land wipe, a rising chime and a tick; words only for a rare big claim
         if (pct >= 8f) texts.add(FloatText(f.x, f.y - 0.5f, "Big claim!", 0xFFFFFFFF.toInt(), 18f))
+        if (pct >= 5f) e.player(session.myId)?.let { Audio.play(Sfx.PET + it.char, 0.5f) } // your pet cheers
         if (clock - nearMissT < 3f) { nearMissT = -99f; Audio.play(Sfx.WHOOSH, 0.6f) }
         burst(f.x, f.y, (6 + f.value / 60).coerceAtMost(14), col, 4f, 0.24f)
     }
@@ -1586,7 +1590,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             val l = vw / 2 - bw / 2
             pill(c, l, top, l + bw, top + 44 * dp, 0xC00B4A42.toInt())
             pets.draw(c, me.char, l + 22 * dp, top + 38 * dp, 24 * dp, me.color, 0.45f, 0.9f, 0f, 0f, clock,
-                if (me.alive) Species.MOOD_NORMAL else Species.MOOD_DIZZY, shadow = false)
+                if (me.alive) Species.MOOD_NORMAL else Species.MOOD_SAD, shadow = false)
             val pct = e.percent(me)
             val goal = if (e.fullCapture) 100f else max(1f, e.ranking().firstOrNull()?.let { e.percent(it) } ?: 1f)
             val target = (pct / goal).coerceIn(0f, 1f)
@@ -2031,11 +2035,13 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     /** Area complete: headline, stars, two numbers (land and time), two buttons. */
     private fun drawWinCard(c: Canvas, e: Engine, me: Player?, won: Boolean) {
-        val r = beginCard(c, 280 * dp)
+        val r = beginCard(c, 330 * dp)
         engraved(c, if (won) "ALL YOURS!" else "ROUND OVER", vw / 2, r.top + 82 * dp, 38 * dp)
+        if (me != null) pets.draw(c, me.char, vw / 2, r.top + 142 * dp, 30 * dp, me.color, 0.45f, 0.9f, 0f, 0f, clock,
+            if (won) Species.MOOD_HAPPY else Species.MOOD_NORMAL, shadow = false, dance = won) // victory dance
         if (won) {
             // stars pop in one by one
-            val sy = r.top + 136 * dp
+            val sy = r.top + 186 * dp
             for (k in 0 until 3) {
                 val at = 0.35f + k * 0.25f
                 val earned = k < stars
@@ -2057,7 +2063,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             }
         }
         if (me != null) {
-            val y = r.top + 160 * dp
+            val y = r.top + 210 * dp
             val cw = (r.width() - 40 * dp) / 2
             val vals = arrayOf("%.0f%%".format(e.percent(me)), "%d:%02d".format(survived.toInt() / 60, survived.toInt() % 60))
             val labels = arrayOf("land", "time")

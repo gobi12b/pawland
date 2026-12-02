@@ -1,5 +1,6 @@
 package com.turfraiders.game
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -37,6 +38,7 @@ object Species {
     const val MOOD_NORMAL = 0
     const val MOOD_HAPPY = 1
     const val MOOD_DIZZY = 2
+    const val MOOD_SAD = 3
 }
 
 /** -1 / +1 for left/right parts (shared, so drawing allocates nothing per frame). */
@@ -113,11 +115,13 @@ class PetPainter {
     /**
      * Draws pet [kind] with its feet at (cx, footY). [s] is the scale (figure ≈ 1.45*s tall).
      * (hx, hy): heading on screen (hy > 0 = toward the camera). [phase]: distance travelled (wheels, tail),
-     * [moving] 0..1, [time] drives blinking, [mood] a [Species] MOOD_*.
+     * [moving] 0..1, [time] drives blinking and idle life, [mood] a [Species] MOOD_*.
+     * [jump] 0..1 plays a joyful jump + spin with a sparkle burst (-1 = none); [dance] sways for a victory.
      */
     fun draw(
         c: Canvas, kind: Int, cx: Float, footY: Float, s: Float, accent: Int, hx0: Float, hy0: Float,
         phase: Float, moving: Float, time: Float = 0f, mood: Int = Species.MOOD_NORMAL, shadow: Boolean = true,
+        jump: Float = -1f, dance: Boolean = false,
     ) {
         val k = Math.floorMod(kind, Species.fur.size)
         val fur = Species.fur[k]
@@ -131,11 +135,24 @@ class PetPainter {
         ow = s * 0.055f
         val board = k == Species.FROG
 
-        // bouncy waddle: little hop, squash & stretch, side-to-side rock
-        // no walk cycle: pets glide, with a slow gentle float (0.4 Hz) and a breath
-        val hop = (0.5f + 0.5f * sin(time * 2.5f)) * s * 0.02f
-        val squash = 1f + 0.015f * sin(time * 2.5f)
-        val rock = 0f
+        // Lively but calm (comfort guard: bounce 0.8 Hz, dance sway 1 Hz, nothing faster than 2–3 Hz;
+        // Reduce motion keeps a third of the motion and drops the spin).
+        val amp = if (Comfort.reduce) 0.3f else 1f
+        val beat = abs(sin(time * PI.toFloat() * 0.8f))          // happy idle bounce
+        var hop = beat * s * 0.035f * amp
+        var squash = 1f + 0.03f * amp * (1f - 2f * beat)
+        var rock = 0f
+        var spin = 1f
+        if (dance) { rock = sin(time * 2f * PI.toFloat()) * 8f * amp; hop += abs(sin(time * 2f * PI.toFloat())) * s * 0.06f * amp }
+        if (jump in 0f..1f) {
+            hop += sin(PI.toFloat() * jump) * s * 0.55f * amp
+            squash = 1f + 0.08f * amp * (if (jump < 0.15f || jump > 0.85f) 1f else -0.5f)
+            if (!Comfort.reduce) spin = cos(2f * PI.toFloat() * jump).let { if (abs(it) < 0.15f) 0.15f * sign(it + 1e-4f) else it }
+        }
+        if (mood == Species.MOOD_SAD) { hop = 0f; squash = 0.94f }
+        // a quick ear flick every few seconds
+        val et = (time + kind * 0.9f) % 3.7f
+        val earFlick = if (et < 0.35f) sin(PI.toFloat() * et / 0.35f) * 14f * amp else 0f
 
         if (shadow) {
             fill.color = 0x38000000
@@ -147,6 +164,7 @@ class PetPainter {
         c.save()
         c.rotate(rock, cx, footY)
         c.translate(0f, -hop)
+        if (spin != 1f) c.scale(spin, 1f, cx, 0f)
 
         val legH = if (board) 0f else s * 0.1f
         val boardH = if (board) s * 0.16f else 0f
@@ -203,7 +221,7 @@ class PetPainter {
         if (back) tail(c, k, cx - hx * bodyRx * 0.9f, bodyCy + bodyRy * 0.05f, s, fur, dark, hx, phase, moving)
 
         // --- ears behind the head
-        ears(c, k, headCx, headCy, headRx, headRy, s, fur, dark, fx, back, true)
+        earsFx(c, earFlick, mood, headCx, headCy, headRy) { ears(c, k, headCx, headCy, headRx, headRy, s, fur, dark, fx, back, true) }
 
         // --- head
         blob(c, headCx, headCy, headRx, headRy, fur)
@@ -212,7 +230,7 @@ class PetPainter {
         scarf(c, cx, headCy + headRy * 0.88f, s, accent, hx, back)
 
         if (back) {
-            ears(c, k, headCx, headCy, headRx, headRy, s, fur, dark, fx, true, false)
+            earsFx(c, earFlick, mood, headCx, headCy, headRy) { ears(c, k, headCx, headCy, headRx, headRy, s, fur, dark, fx, true, false) }
             if (k == Species.CHICK) tuft(c, headCx, headCy - headRy, s, fur)
             c.restore()
             return
@@ -221,8 +239,28 @@ class PetPainter {
         // --- face
         val faceX = headCx + fx * headRx * 0.38f
         face(c, k, faceX, headCy, headRx, headRy, s, fur, dark, fx, side, time, mood)
-        ears(c, k, headCx, headCy, headRx, headRy, s, fur, dark, fx, false, false)
+        earsFx(c, earFlick, mood, headCx, headCy, headRy) { ears(c, k, headCx, headCy, headRx, headRy, s, fur, dark, fx, false, false) }
         if (k == Species.CHICK) tuft(c, headCx, headCy - headRy, s, fur)
+        c.restore()
+        if (jump in 0f..1f) {
+            // a ring of little sparkles bursting out
+            for (i in 0 until 8) {
+                val a = i * PI.toFloat() / 4f + 0.3f
+                val rr = s * (0.5f + 0.9f * jump)
+                val sx = cx + cos(a) * rr
+                val sy = footY - s * 0.8f + sin(a) * rr * 0.8f
+                val al = ((1f - jump) * 255).toInt()
+                dot(c, sx, sy, s * 0.04f, s * 0.04f, (al shl 24) or (if (i % 2 == 0) 0xFFD166 else 0xFFFFFF))
+            }
+        }
+    }
+
+    /** Ears get a little flick now and then; when sad they flatten and droop. */
+    private inline fun earsFx(c: Canvas, flick: Float, mood: Int, hcx: Float, hcy: Float, hry: Float, body: () -> Unit) {
+        c.save()
+        if (mood == Species.MOOD_SAD) c.scale(1.12f, 0.62f, hcx, hcy - hry * 0.5f)
+        else if (flick != 0f) c.rotate(flick, hcx, hcy)
+        body()
         c.restore()
     }
 
@@ -416,6 +454,15 @@ class PetPainter {
             }
         }
 
+        if (mood == Species.MOOD_SAD) {
+            line.color = ink; line.strokeWidth = s * 0.022f
+            for (lr in SIDES) if (visible(lr)) {
+                val ex = fxc + lr * eyeDx
+                c.drawLine(ex - lr * s * 0.06f, eyeY - s * 0.15f, ex + lr * s * 0.04f, eyeY - s * 0.11f, line) // worried brows
+            }
+            if (!small) dot(c, fxc + eyeDx + s * 0.03f, eyeY + s * 0.1f, s * 0.02f, s * 0.03f, 0xFF8FD3FF.toInt()) // a tear
+        }
+
         // ---- blush (panda's patches already carry the face)
         if (k != Species.PANDA) for (lr in SIDES) if (visible(lr)) {
             dot(c, fxc + lr * eyeDx * 1.3f, hcy + hry * 0.24f, s * 0.07f, s * 0.04f, if (k == Species.FROG) 0x55FF9A9A else 0x66FF7A9A)
@@ -451,9 +498,9 @@ class PetPainter {
         // ---- mouth
         line.color = 0xFF5A3A3A.toInt(); line.strokeWidth = s * 0.025f
         when {
-            mood == Species.MOOD_DIZZY -> {
+            mood == Species.MOOD_DIZZY || mood == Species.MOOD_SAD -> {
                 r.set(mx - s * 0.04f, my + s * 0.01f, mx + s * 0.04f, my + s * 0.06f)
-                c.drawArc(r, 200f, 140f, false, line)
+                c.drawArc(r, 200f, 140f, false, line) // frown
             }
             mood == Species.MOOD_HAPPY && k != Species.CHICK && k != Species.PIGGY -> {
                 fill.color = 0xFFE5587A.toInt()
@@ -530,19 +577,34 @@ class PetPainter {
 
 }
 
-/** A pet in its idle front-3/4 pose as a view background (menu ID tag, chips). */
-class PetDrawable(private val kind: Int, private val accent: Int, private val tag: Int = 0) : Drawable() {
+/**
+ * A live pet for menus: idles with a happy bounce and ear flicks, and [celebrate] plays a
+ * jump + spin with a sparkle burst (when it's picked). Optionally sits on a round ID tag.
+ */
+class PetView(ctx: Context) : android.view.View(ctx) {
+    var kind = 0
+        set(v) { field = v; invalidate() }
+    var accent = PALETTE[0]
+    var tag = 0
+    var dance = false
     private val painter = PetPainter()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    override fun draw(c: Canvas) {
-        val b = bounds
-        if (tag != 0) Look.drawRoundTag(c, b.exactCenterX(), b.exactCenterY() + b.width() * 0.05f, b.width() / 2f * 0.84f, tag, fill)
-        // sized so tall ears (bunny) stay inside the tile
-        val s = b.width() * (if (tag != 0) 0.4f else 0.44f)
-        painter.draw(c, kind, b.exactCenterX(), b.exactCenterY() + s * (if (tag != 0) 0.8f else 0.9f), s, accent, 0.45f, 0.9f, 0f, 0f)
+    private val t0 = android.os.SystemClock.uptimeMillis()
+    private var jumpStart = -1L
+
+    fun celebrate() { jumpStart = android.os.SystemClock.uptimeMillis(); invalidate() }
+
+    override fun onDraw(c: Canvas) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val time = (now - t0) / 1000f
+        var jump = -1f
+        if (jumpStart > 0) { jump = (now - jumpStart) / 700f; if (jump > 1f) { jumpStart = -1; jump = -1f } }
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (tag != 0) Look.drawRoundTag(c, w / 2, h / 2 + w * 0.05f, w / 2f * 0.84f, tag, fill)
+        val sz = w * (if (tag != 0) 0.4f else 0.44f)
+        painter.draw(c, kind, w / 2, h / 2 + sz * (if (tag != 0) 0.8f else 0.9f), sz, accent, 0.45f, 0.9f, 0f, 0f, time,
+            shadow = true, jump = jump, dance = dance)
+        if (isShown) postInvalidateOnAnimation()
     }
-    override fun setAlpha(alpha: Int) {}
-    override fun setColorFilter(cf: ColorFilter?) {}
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }

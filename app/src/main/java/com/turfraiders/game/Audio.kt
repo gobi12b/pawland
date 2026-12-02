@@ -28,7 +28,8 @@ object Sfx {
     const val LEAVE_HOME = 12  // soft pluck as you step off your land
     const val WHOOSH = 13      // close call
     const val BOOP = 14        // soft nose bump
-    const val COUNT = 15
+    const val PET = 15         // PET + species: boing, meow, woof, yip, munch, oink, cheep, ribbit
+    const val COUNT = 23
 }
 
 /**
@@ -227,6 +228,22 @@ object Audio {
         }
     }
 
+    /** A little cartoon voice: a pitch glide with [harm] harmonics, soft envelope and optional vibrato (Hz). */
+    private fun voice(b: FloatArray, start: Float, f0: Float, f1: Float, dur: Float, vol: Float, harm: Int, vib: Float) {
+        val s0 = (start * RATE).toInt()
+        val len = (dur * RATE).toInt()
+        var ph = 0f
+        for (k in 0 until len) {
+            val t = k.toFloat() / len
+            val f = (f0 + (f1 - f0) * t) * (1f + 0.03f * sin(TAU * vib * t * dur))
+            ph += TAU * f / RATE
+            var v = 0f
+            for (h in 1..harm) v += sin(ph * h) / h
+            val env = min(1f, t * 12f) * (1f - t).pow(1.5f)
+            if (s0 + k < b.size) b[s0 + k] += v * env * vol * 0.5f
+        }
+    }
+
     // ------------------------------------------------------------ sound effects
 
     private fun renderSfx(id: Int): ShortArray {
@@ -270,6 +287,31 @@ object Audio {
                 bell(d, 0.04f, midi(91f), 0.5f, 0.5f, 8f)
             }.toShorts(0.5f)
             Sfx.LEAVE_HOME -> Buf(0.25f).apply { bell(d, 0f, midi(67f), 0.25f, 1f, 18f) }.toShorts(0.22f)
+            Sfx.PET -> Buf(0.5f).apply {     // bunny: boing
+                voice(d, 0f, 220f, 620f, 0.12f, 0.7f, 3, 0f); voice(d, 0.1f, 620f, 300f, 0.3f, 0.6f, 3, 18f)
+            }.toShorts(0.45f)
+            Sfx.PET + 1 -> Buf(0.55f).apply { // kitty: meow
+                voice(d, 0f, 480f, 760f, 0.18f, 0.6f, 6, 4f); voice(d, 0.17f, 760f, 430f, 0.3f, 0.6f, 6, 4f)
+            }.toShorts(0.42f)
+            Sfx.PET + 2 -> Buf(0.6f).apply {  // puppy: woof woof
+                for (k in 0..1) { voice(d, k * 0.24f, 300f, 150f, 0.16f, 0.9f, 8, 0f); noise(d, k * 0.24f, 0.08f, 0.35f, rng, 40f) }
+            }.toShorts(0.5f)
+            Sfx.PET + 3 -> Buf(0.4f).apply {  // fox: yip yip
+                for (k in 0..1) voice(d, k * 0.15f, 900f, 1500f, 0.09f, 0.7f, 4, 0f)
+            }.toShorts(0.4f)
+            Sfx.PET + 4 -> Buf(0.6f).apply {  // panda: munch munch + content hum
+                for (k in 0..2) noise(d, k * 0.13f, 0.07f, 0.6f, rng, 45f)
+                voice(d, 0.32f, 180f, 160f, 0.25f, 0.4f, 3, 3f)
+            }.toShorts(0.45f)
+            Sfx.PET + 5 -> Buf(0.55f).apply { // piggy: oink oink
+                for (k in 0..1) voice(d, k * 0.22f, 240f, 170f, 0.16f, 0.8f, 10, 12f)
+            }.toShorts(0.45f)
+            Sfx.PET + 6 -> Buf(0.35f).apply { // chick: cheep cheep
+                for (k in 0..1) voice(d, k * 0.13f, 2600f, 3600f, 0.07f, 0.6f, 2, 0f)
+            }.toShorts(0.35f)
+            Sfx.PET + 7 -> Buf(0.55f).apply { // frog: ribbit
+                for (k in 0..1) for (j in 0..3) voice(d, k * 0.22f + j * 0.03f, 260f, 230f, 0.025f, 0.8f, 6, 0f)
+            }.toShorts(0.45f)
             Sfx.BOOP -> Buf(0.3f).apply {
                 sweep(d, 0f, 520f, 300f, 0.16f, 0.9f)
                 bell(d, 0.02f, midi(76f), 0.25f, 0.3f, 14f)
