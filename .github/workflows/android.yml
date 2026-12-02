@@ -44,7 +44,7 @@ jobs:
           path: pawland-${{ github.run_number }}.apk
 
       - name: Publish release (main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
