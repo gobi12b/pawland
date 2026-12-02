@@ -5,6 +5,7 @@ local.properties
 .idea/
 *.iml
 .kotlin/
+.claude/
 dist/
 
 # Signing material and credentials must never be committed (CI also checks).
