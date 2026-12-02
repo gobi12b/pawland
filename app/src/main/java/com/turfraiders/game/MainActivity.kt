@@ -206,7 +206,8 @@ class MainActivity : Activity() {
                     "or face twitching, jerking or shaking of arms or legs, disorientation, confusion, or momentary loss " +
                     "of awareness.\n\n" +
                     "Play in a well-lit room, keep the screen at arm\u2019s length, and take a 10\u201315 minute break every hour. " +
-                    "You can turn on Reduce motion & flashes at any time in \u2699 Settings.",
+"Pawland calms its motion automatically when Android's \u201cRemove animations\u201d setting is on, and you can " +
+                    "come back to this screen any time from \u2699 Settings \u2192 Health & safety.",
                 15f, Look.CREAM, topDp = 16,
             ).gravity = Gravity.START
             button("Turn on Reduce motion & flashes", Look.SKY) {
@@ -490,7 +491,7 @@ class MainActivity : Activity() {
 
             label("Pawland", 54f, Look.CREAM, topDp = 0).apply { typeface = Look.script; rotation = -4f }
 
-            // your pet on its ID tag, with ‹ › to flip through pets and a clear "Change pet" button
+            // your pet on its ID tag, with ‹ › to flip through pets (tap the pet for the full chooser)
             val hero = PetView(context).apply {
                 kind = playerChar; tag = Look.SUN
                 contentDescription = "Your pet: ${Characters.names[playerChar]}. Tap to change."
@@ -521,13 +522,6 @@ class MainActivity : Activity() {
                 text = Characters.names[playerChar]; textSize = 18f; setTextColor(Look.CREAM); gravity = Gravity.CENTER
                 typeface = Look.engrave
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(TextView(context).apply {
-                text = "🔄  Change pet"; textSize = 14f; setTextColor(Look.DEEP); gravity = Gravity.CENTER
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                setPadding((16 * dp).toInt(), (6 * dp).toInt(), (16 * dp).toInt(), (6 * dp).toInt())
-                background = GradientDrawable().apply { cornerRadius = 16 * dp; setColor(Look.MINT) }
-                setOnClickListener { Audio.play(Sfx.CLICK); showPets() }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (6 * dp).toInt() })
             // a gentle wiggle every few seconds says "tap me" (≤1 Hz; off with reduced motion)
             if (!Comfort.reduce) {
                 val wiggle = object : Runnable {
@@ -686,9 +680,7 @@ class MainActivity : Activity() {
         }
         toggle("🎵 Music", "music") { Audio.musicOn = it }
         toggle("🔔 Sounds", "sfx") { Audio.sfxOn = it }
-        toggle("🧊 3D view", "view3d") {}
         toggle("⚡ Smooth 120 Hz", "hz120") { applyRefreshRate() }
-        toggle("🌙 Reduce motion & flashes", "reduceMotion", Comfort.systemPrefersReduced(this)) { Comfort.reduce = it }
         box.button("🩺 Health & safety", 0x33FFFFFF, 48) { dlg?.dismiss(); showPseWarning { showMenu() } }
         box.button("⬆️ Check for updates · v${Updater.currentVersion(this)}", 0x33FFFFFF, 48) { checkUpdates(manual = true) }
         dlg = AlertDialog.Builder(this).setView(box)
@@ -944,8 +936,9 @@ class MainActivity : Activity() {
 
     private fun lobbyEntries(): List<LobbyEntry> {
         val h = host ?: return emptyList()
-        return listOf(LobbyEntry("$playerName (host)", PALETTE[0], playerChar)) +
-            h.readyConns().mapIndexed { k, c -> LobbyEntry(c.name, PALETTE[(k + 1) % PALETTE.size], c.char) }
+        val out = arrayListOf(LobbyEntry("$playerName (host)", petColor(playerChar, emptyList()), playerChar))
+        for (c in h.readyConns()) out.add(LobbyEntry(c.name, petColor(c.char, out.map { it.color }), c.char))
+        return out
     }
 
     private fun refreshHostLobby() {

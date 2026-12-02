@@ -55,7 +55,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     // 45-degree view: the ground is drawn through a fixed perspective matrix; pets,
     // names and effects are projected to a screen point and drawn upright (billboards).
-    private val tilt = prefs.getBoolean("view3d", true)
+    private val tilt = true // the tilted 3D view is the game's look
     private val tiltM = android.graphics.Matrix()
     private val tiltInv = android.graphics.Matrix()
     private var projL = 1f
@@ -1219,26 +1219,9 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         }
     }
 
-    /** Yarn strands (the trail a rolling yarn ball laid) and the rolling balls themselves. */
+    /** Rolling yarn balls (the land they claim is drawn as normal territory). */
     private fun drawYarns(c: Canvas, e: Engine) {
         if (e.yarns.isEmpty()) return
-        worldTransform(c)
-        for (y in e.yarns) {
-            if (y.n < 4) continue
-            path.reset()
-            path.moveTo(y.pts[0], y.pts[1])
-            var k = 2
-            while (k < y.n) { path.lineTo(y.pts[k], y.pts[k + 1]); k += 2 }
-            stroke.color = light[y.owner]
-            stroke.strokeWidth = Rules.TRAIL_R * 2f
-            c.drawPath(path, stroke)
-            dashed.color = 0xCCFFFFFF.toInt()
-            dashed.strokeWidth = 0.08f
-            dashed.pathEffect = ballDash
-            c.drawPath(path, dashed)
-            dashed.pathEffect = null
-        }
-        c.restore()
         for (y in e.yarns) {
             if (!y.rolling || !onScreen(y.x, y.y)) continue
             project(y.x, y.y)

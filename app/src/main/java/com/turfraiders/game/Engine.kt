@@ -30,7 +30,7 @@ object Pickups {
     const val BUBBLE = 2 // bubble bath: nobody can catch you for a while
     const val YARN = 3   // rolls away, unspooling your trail
     val title = arrayOf("🏖 Beach Ball!", "🦴 Bone Zoomies!", "🛁 Bubble Bath!", "🧶 Yarn Ball!")
-    val hint = arrayOf("The circle around it is yours", "Super speed for 4 s", "Nobody can catch you for 5 s", "It rolls away, laying your trail")
+    val hint = arrayOf("The circle around it is yours", "Super speed for 4 s", "Nobody can catch you for 5 s", "It rolls away, claiming land as it goes")
     val icon = arrayOf("🏖", "🦴", "🛁", "🧶")
 }
 
@@ -71,6 +71,25 @@ object Rules {
     const val TRAIL_R = 0.4f
     const val HEAD_R = 0.5f
     const val MAX_PLAYER_ID = 127
+}
+
+/** Each pet's signature colour (roster order): its land, trail and scarf use it. */
+val PET_COLORS = intArrayOf(
+    0xFFB59CFF.toInt(), // bunny: lavender
+    0xFF5BC0EB.toInt(), // kitty: sky blue
+    0xFFC68B59.toInt(), // puppy: biscuit brown
+    0xFFFF7A3D.toInt(), // fox: fox orange
+    0xFF5C6B7A.toInt(), // panda: slate
+    0xFFFF8FB1.toInt(), // piggy: pink
+    0xFFFFC93C.toInt(), // chick: yellow
+    0xFF5CB85C.toInt(), // frog: green
+)
+
+/** A pet's colour, or the first free palette colour if another player already wears it. */
+fun petColor(char: Int, taken: Collection<Int>): Int {
+    val c = PET_COLORS[char.coerceIn(0, PET_COLORS.size - 1)]
+    if (c !in taken) return c
+    return PALETTE.firstOrNull { it !in taken } ?: c
 }
 
 val PALETTE = intArrayOf(
@@ -178,7 +197,7 @@ class Feed(val text: String, val color: Int, var age: Float, val victim: Int = 0
 /** A power-up bobbing in unclaimed land (see [Pickups]); touch it to use it. */
 class Ball(val x: Float, val y: Float, var age: Float = 0f, val type: Int = Pickups.BEACH)
 
-/** A yarn ball rolling away from whoever touched it, unspooling their trail behind it. */
+/** A yarn ball rolling away from whoever touched it, claiming a strip of land for them (no trail, so it's safe). */
 class Yarn(val owner: Int, var x: Float, var y: Float, var angle: Float) {
     var t = 0f
     var rolling = true
@@ -375,7 +394,10 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         if (id > Rules.MAX_PLAYER_ID) return null
         val used = players.map { it.name }.toSet()
         val name = BOT_NAMES.firstOrNull { it !in used } ?: "Pup $id"
-        return addPlayer(id, name, PALETTE[players.size % PALETTE.size], rng.nextInt(Characters.emoji.size),
+        // a new rival: a pet nobody is using yet if possible, in that pet's colour
+        val free = Characters.emoji.indices.filter { k -> players.none { it.char == k } }
+        val ch = if (free.isNotEmpty()) free[rng.nextInt(free.size)] else rng.nextInt(Characters.emoji.size)
+        return addPlayer(id, name, petColor(ch, players.map { it.color }), ch,
             Bot(rng.nextLong(), (level.botSkill + (rng.nextFloat() - 0.5f) * 0.3f).coerceIn(0.1f, 1f)))
     }
 
@@ -1202,7 +1224,12 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
             if (o == null || !o.alive) { it.remove(); continue }
             if (!y.rolling) continue
             y.t += dt
-            if (y.t > Rules.YARN_TIME) { y.rolling = false; continue }
+            if (y.t > Rules.YARN_TIME) {
+                // done: whatever the strip closed off against your land is yours too
+                it.remove()
+                if (o.trailCells.isEmpty()) capture(o)
+                continue
+            }
             var step = Rules.YARN_SPEED * dt
             while (step > 0f) {
                 val d = min(step, 0.1f)
@@ -1215,17 +1242,17 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
                     nx = y.x; ny = y.y
                 }
                 y.x = nx; y.y = ny
-                stampTrail(o, nx, ny)
+                claimStrip(o, nx, ny)
                 if (hypot(nx - y.pts[y.n - 2], ny - y.pts[y.n - 1]) >= 0.15f) y.add(nx, ny)
             }
         }
     }
 
-    /** Lays [p]'s trail at (x, y) on open ground (used by rolling yarn). */
-    private fun stampTrail(p: Player, x0: Float, y0: Float) {
+    /** A rolling yarn ball claims a strip of land for [p] at (x, y) — land, not trail, so nobody can cut it. */
+    private fun claimStrip(p: Player, x0: Float, y0: Float) {
         val gx = (x0 * res).toInt()
         val gy = (y0 * res).toInt()
-        val rr = Rules.TRAIL_R * res
+        val rr = YARN_STRIP * res
         val ri = ceil(rr).toInt()
         for (dy in -ri..ri) for (dx in -ri..ri) {
             if (dx * dx + dy * dy > rr * rr + 0.3f) continue
@@ -1233,9 +1260,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
             val y = gy + dy
             if (x < 0 || y < 0 || x >= gw || y >= gh) continue
             val i = y * gw + x
-            if (!mask[i] || owner[i].toInt() == p.id || trail[i].toInt() != 0) continue
-            setTrail(i, p.id)
-            p.trailCells.add(i)
+            if (mask[i] && trail[i].toInt() != p.id) setOwner(i, p.id)
         }
     }
 
@@ -1284,6 +1309,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
     companion object {
         const val FEED_LIFE = 3f
         private const val BALL_TRIES = 40
+        private const val YARN_STRIP = 0.55f // half-width of the land strip a yarn ball claims
         private const val BALL_CLEAR = 1.6f // open ground needed around a new ball
         private const val BALL_AWAY = 5f    // never drop a ball right next to a pet
         /** Owning this share of the land counts as the whole map (the rest is swept up). */

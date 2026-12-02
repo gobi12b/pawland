@@ -59,16 +59,18 @@ class PowerUpTest {
     }
 
     @Test
-    fun yarnBallLaysYourTrail() {
+    fun yarnBallClaimsLandWithoutATrail() {
         val (e, me) = setup()
-        // stand still at home so the yarn's trail is captured as land when it stops
         grab(e, me, Pickups.YARN)
         me.touching = false
         assertEquals(1, e.yarns.size)
-        val y = e.yarns[0]
-        repeat(30) { e.update(1f / 120f) }
-        assertTrue("yarn rolled", hypot2(y.x - y.pts[0], y.y - y.pts[1]) > 0.5f)
-        assertTrue("trail laid for its owner", me.trailCells.size > 0 || e.counts[me.id] > 0)
+        val before = e.counts[me.id]
+        repeat(60) { e.update(1f / 120f) }
+        assertTrue("the yarn claims land as it rolls", e.counts[me.id] > before)
+        assertEquals("and lays no trail (so it can't get you caught)", 0, me.trailCells.size)
+        assertTrue(e.trail.none { it.toInt() == me.id })
+        repeat(400) { e.update(1f / 120f) }
+        assertTrue("it finishes and disappears", e.yarns.isEmpty())
     }
 
     @Test

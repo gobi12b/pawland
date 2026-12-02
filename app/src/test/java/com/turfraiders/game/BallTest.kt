@@ -76,4 +76,15 @@ class BallTest {
             assertEquals("golden pet only from area 5 (area ${id + 1})", id >= 4, gold)
         }
     }
+
+    @Test
+    fun yourColourFollowsYourPet() {
+        for (char in 0..7) {
+            val s = LocalSession(Levels.get(2), "me", char)
+            val me = s.engine.player(1)!!
+            assertEquals(PET_COLORS[char], me.color)
+            val colours = s.engine.players.map { it.color }
+            assertEquals("every pet has its own colour", colours.size, colours.toSet().size)
+        }
+    }
 }
