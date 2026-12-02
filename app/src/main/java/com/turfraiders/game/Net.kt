@@ -11,9 +11,7 @@ import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.net.Inet4Address
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
@@ -56,27 +54,6 @@ object Msg {
         val buf = ByteArray(len)
         input.readFully(buf)
         return type to DataInputStream(buf.inputStream())
-    }
-
-    fun localIp(): String? {
-        try {
-            val candidates = ArrayList<String>()
-            for (ni in NetworkInterface.getNetworkInterfaces()) {
-                if (!ni.isUp || ni.isLoopback) continue
-                for (addr in ni.inetAddresses) {
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        val ip = addr.hostAddress ?: continue
-                        // Prefer Wi-Fi / hotspot interfaces over mobile data.
-                        if (ni.name.startsWith("wlan") || ni.name.startsWith("ap") || ni.name.startsWith("swlan")) return ip
-                        candidates.add(ip)
-                    }
-                }
-            }
-            return candidates.firstOrNull { it.startsWith("192.168.") || it.startsWith("10.") || it.startsWith("172.") }
-                ?: candidates.firstOrNull()
-        } catch (_: Exception) {
-            return null
-        }
     }
 }
 
@@ -285,7 +262,7 @@ class LanHost(private val ctx: Context, private val hostName: String, private va
                         c.name = body.readUTF().take(14).ifBlank { "Player ${c.id}" }
                         c.char = body.readUnsignedByte()
                         if (ver != Msg.PROTOCOL_VERSION) {
-                            send(c, Msg.frame(Msg.CLOSE) { it.writeUTF("Game version mismatch") })
+                            send(c, Msg.frame(Msg.CLOSE) { it.writeUTF("Different game versions: update Pawland on both phones") })
                             c.queue.offer(POISON)
                             return
                         }
@@ -340,7 +317,7 @@ class LanHost(private val ctx: Context, private val hostName: String, private va
             val mgr = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
             nsd = mgr
             val info = NsdServiceInfo().apply {
-                serviceName = "Heartland-$hostName"
+                serviceName = "Pawland-$hostName"
                 serviceType = Msg.SERVICE_TYPE
                 port = this@LanHost.port
             }
@@ -358,8 +335,17 @@ class LanHost(private val ctx: Context, private val hostName: String, private va
 }
 
 /** Wi-Fi LAN client: sends input, mirrors the host's game state. */
-class LanClient(private val host: String, private val port: Int, private val name: String, private val char: Int, private val events: Events) {
+class LanClient(
+    private val host: String,
+    private val port: Int,
+    private val name: String,
+    private val char: Int,
+    private val events: Events,
+    private val bind: ((Socket) -> Unit)? = null,
+) {
     interface Events {
+        /** The connection couldn't be opened at all; [error] says why. */
+        fun onFailed(error: Exception)
         fun onConnected(myId: Int)
         fun onLobby(players: List<LobbyEntry>, bots: Int, level: Int)
         fun onStart(engine: Engine)
@@ -380,11 +366,16 @@ class LanClient(private val host: String, private val port: Int, private val nam
         thread(name = "client", isDaemon = true) {
             val s = Socket()
             try {
-                s.connect(InetSocketAddress(host, port), 5000)
+                bind?.invoke(s)
+                s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
                 s.tcpNoDelay = true
                 socket = s
             } catch (e: Exception) {
-                finish("Couldn't reach $host:$port")
+                if (!closed) {
+                    closed = true
+                    try { s.close() } catch (_: Exception) {}
+                    main.post { events.onFailed(e) }
+                }
                 return@thread
             }
             thread(name = "client-w", isDaemon = true) {
@@ -457,6 +448,10 @@ class LanClient(private val host: String, private val port: Int, private val nam
         queue.offer(POISON)
         thread(isDaemon = true) { try { socket?.close() } catch (_: Exception) {} }
     }
+
+    private companion object {
+        const val CONNECT_TIMEOUT_MS = 6000
+    }
 }
 
 /** Finds hosts on the local network via DNS-SD (NsdManager). */
@@ -511,7 +506,7 @@ class LanDiscovery(private val ctx: Context, private val onChange: (List<Found>)
                         resolving = false
                         val addr = info.host?.hostAddress
                         if (addr != null && !stopped) {
-                            val display = info.serviceName.removePrefix("Heartland-")
+                            val display = info.serviceName.removePrefix("Pawland-").removePrefix("Heartland-")
                             found[info.serviceName] = Found(display, addr, info.port)
                             onChange(found.values.toList())
                         }

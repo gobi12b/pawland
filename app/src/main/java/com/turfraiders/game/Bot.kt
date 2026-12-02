@@ -49,6 +49,8 @@ class Bot(seed: Long, private val skill: Float) {
     private var ringDir = 1f
 
     private val reaction get() = 0.5f - 0.25f * skill
+    private val huntReaction get() = 0.3f - 0.15f * skill // strikes on the player land faster
+    private var huntHold = 0f // keeps a hunt on the player alive through brief dips in the race
     private var wasHome = true
     private var outSince = 0f
     private var peakTrail = 0
@@ -103,10 +105,14 @@ class Bot(seed: Long, private val skill: Float) {
         when {
             // a rival is coming for my trail: race them (greedy while already chasing)
             // ...but only once it's clearly losing (the threat would arrive well before it's home): catchable
-            threat != null && threatT < myHomeT - (if (mode == HUNT || mode == COUNTER) 0.6f else 0.3f) -> {
+            threat != null && threatT < myHomeT - (if (mode == HUNT || mode == COUNTER) 0.3f else 0f) -> {
                 want = if (best != null && best.second + margin() < threatT && best.first === threat) COUNTER else RETURN
             }
-            best != null && commit(e, p, best.first, best.third.first, best.third.second) -> want = HUNT
+            best != null && commit(e, p, best.first, best.third.first, best.third.second) -> {
+                want = HUNT
+                if (best.first.human) huntHold = 2.5f
+            }
+            mode == HUNT && keepHunting(e, p, speed) -> want = HUNT
             shadowTarget(e, p, home) -> want = SHADOW
             mode == HUNT || mode == COUNTER || mode == SHADOW -> want = if (home) HOME else RETURN
             !home && p.trailCells.size > maxTrail -> want = RETURN
@@ -117,11 +123,14 @@ class Bot(seed: Long, private val skill: Float) {
         if (want != mode) {
             // fleeing waits out the reaction delay too (plus a beat): a player gets a real chance
             if (mode == HOME && want == OUT) { mode = want; pending = NONE } else if (pending != want) {
-                pending = want; pendingT = reaction + (if (want == RETURN) 0.25f else 0f)
+                val onPlayer = (want == HUNT || want == COUNTER) && best?.first?.human == true
+                pending = want
+                pendingT = (if (onPlayer) huntReaction else reaction) + (if (want == RETURN) 0.12f else 0f)
             }
             else if (pendingT <= 0f) { mode = want; pending = NONE; if (want == ENCIRCLE) startRing(p) }
         } else pending = NONE
         if ((mode == HUNT || mode == COUNTER) && best != null) { aimX = best.third.first; aimY = best.third.second; preyId = best.first.id }
+        if (mode == HUNT) huntHold -= THINK
 
         // ---- 4. steer
         var tgt: Float
@@ -193,6 +202,23 @@ class Bot(seed: Long, private val skill: Float) {
         p.target = tgt
     }
 
+    /**
+     * Stay on the player while they're still out and close: aim where their head will be (lead),
+     * so a race that dipped for a moment doesn't make the bot wander off. Sets aimX/aimY.
+     */
+    private fun keepHunting(e: Engine, p: Player, speed: Float): Boolean {
+        if (huntHold <= 0f) return false
+        val q = e.player(preyId) ?: return false
+        if (!q.human || !q.alive || !q.trailing || !huntAllowed(e, q)) return false
+        val d = hypot(q.x - p.x, q.y - p.y)
+        if (d > SIGHT * 1.3f) return false
+        val lead = min(1.2f, d / speed)
+        val fx = q.x + cos(q.angle) * Rules.SPEED * lead
+        val fy = q.y + sin(q.angle) * Rules.SPEED * lead
+        if (e.insideMap(fx, fy)) { aimX = fx; aimY = fy } else { aimX = q.x; aimY = q.y }
+        return true
+    }
+
     /** Safety margin a bot wants before committing to a race (cautious when unskilled). */
     private fun margin() = 0.25f + (1f - skill) * 0.5f
 
@@ -203,11 +229,17 @@ class Bot(seed: Long, private val skill: Float) {
     private fun shadowTarget(e: Engine, p: Player, home: Boolean): Boolean {
         if (p.trailCells.size > maxTrail / 3) return false
         for (q in e.players) {
-            if (q === p || !q.alive || !q.trailing || q.trailCells.size < (if (q.human) 10 else 60) || !huntAllowed(e, q)) continue
+            if (q === p || !q.alive || !q.trailing || q.trailCells.size < (if (q.human) 4 else 60) || !huntAllowed(e, q)) continue
             if (!q.human && skill < 0.6f) continue // shadowing other bots is for sharp rivals only; everyone shadows you
             if (hypot(q.x - p.x, q.y - p.y) > SIGHT) continue
             if (q.human && e.level.huntHumanMul < 1f) continue
             preyId = q.id
+            if (q.human && homeDistance(e, q) < 50f) {
+                // cut-off: sit between the player and their yard, ready to strike as they come back
+                aimX = foundX + (q.x - foundX) * 0.35f
+                aimY = foundY + (q.y - foundY) * 0.35f
+                if (e.insideMap(aimX, aimY)) return !home || hypot(aimX - p.x, aimY - p.y) > 2f
+            }
             val mid = q.trailCells[q.trailCells.size / 2]
             val mx = (mid % e.gw + 0.5f) / e.res
             val my = (mid / e.gw + 0.5f) / e.res
@@ -252,7 +284,9 @@ class Bot(seed: Long, private val skill: Float) {
             val qHomeX = foundX
             val qHomeY = foundY
             // the player is worth chasing even when it's a bit slower to reach than a bot
-            val pref = if (q.human) 1.4f else 0f
+            val pref = if (q.human) 2.2f else 0f
+            // pincer: if a teammate is already on the player, favour cutting their way home
+            val homeBonus = if (q.human && othersOnHuman(e, p, q) > 0) 1.0f else 0f
             // existing trail
             var k = 0
             while (k < q.trailCells.size) {
@@ -261,7 +295,7 @@ class Bot(seed: Long, private val skill: Float) {
                 val ty = (cell / e.gw + 0.5f) / e.res
                 val dd = hypot(tx - p.x, ty - p.y)
                 val t = dd / speed
-                val mg = if (q.human) margin() * 0.25f else margin() // greedy for the player
+                val mg = if (q.human) 0f else margin() // greedy for the player
                 if (dd <= SIGHT && t + mg < qHomeT && (best == null || t - pref < best.second)) best = Triple(q, t - pref, tx to ty)
                 k += 3
             }
@@ -272,7 +306,7 @@ class Bot(seed: Long, private val skill: Float) {
                 val fy = q.y + sin(q.angle) * qSpeed * tq
                 if (!e.insideMap(fx, fy)) break
                 val t = hypot(fx - p.x, fy - p.y) / speed
-                if (t > tq + 0.1f && t + (if (q.human) margin() * 0.25f else margin()) < qHomeT && (best == null || t - pref < best.second)) {
+                if (t > tq + 0.1f && t + (if (q.human) 0f else margin()) < qHomeT && (best == null || t - pref < best.second)) {
                     best = Triple(q, t - pref, fx to fy)
                 }
             }
@@ -283,10 +317,21 @@ class Bot(seed: Long, private val skill: Float) {
                 val fy = q.y + (qHomeY - q.y) * f
                 val tq = qHomeT * f
                 val t = hypot(fx - p.x, fy - p.y) / speed
-                if (t > tq + 0.1f && t + margin() * 0.25f < qHomeT && (best == null || t - pref < best.second)) best = Triple(q, t - pref, fx to fy)
+                if (t > tq + 0.1f && t < qHomeT && (best == null || t - pref - homeBonus < best.second)) {
+                    best = Triple(q, t - pref - homeBonus, fx to fy)
+                }
             }
         }
         return best
+    }
+
+    private fun othersOnHuman(e: Engine, p: Player, q: Player): Int {
+        var on = 0
+        for (o in e.players) {
+            val b = o.brain
+            if (o !== p && b != null && b.preyId == q.id && (b.mode == HUNT || b.mode == COUNTER)) on++
+        }
+        return on
     }
 
     /** Sometimes loop around a rival sitting in a small yard close by (surrounding catches them). */
@@ -339,7 +384,7 @@ class Bot(seed: Long, private val skill: Float) {
         var bRisk = 0f
         // real raids a player can catch: 2–5 s out (shorter on area 1)
         val minT = if (easy) 1.6f else 2.2f
-        val maxT = if (easy) 3.0f else 3.2f + skill * 2.0f
+        val maxT = if (easy) 2.6f else 2.8f + skill * 1.6f
         for (k in 0 until 24) {
             val h = rng.nextFloat() * 2f * PI.toFloat()
             val c = (0.6f + rng.nextFloat() * 1.1f) * (if (rng.nextBoolean()) 1f else -1f)
@@ -361,7 +406,7 @@ class Bot(seed: Long, private val skill: Float) {
         planT = bt
         planElapsed = 0f
         replanT = 0.6f
-        maxTrail = ((14 + skill * 26) * TRAIL_CELLS_PER_U * (if (easy) 0.6f else 1f)).toInt()
+        maxTrail = ((12 + skill * 22) * TRAIL_CELLS_PER_U * (if (easy) 0.6f else 1f)).toInt()
         len0 = bt
         mode = OUT
         leg = 0
@@ -552,7 +597,8 @@ class Bot(seed: Long, private val skill: Float) {
         var excursions = 0
         var excursionTime = 0f
         var trailCells = 0L
-        fun reset() { huntsOnHuman = 0; shadowsOnHuman = 0; excursions = 0; excursionTime = 0f; trailCells = 0 }
+        var interceptKills = 0
+        fun reset() { huntsOnHuman = 0; shadowsOnHuman = 0; excursions = 0; excursionTime = 0f; trailCells = 0; interceptKills = 0 }
     }
 
     companion object {

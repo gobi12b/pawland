@@ -53,19 +53,23 @@ class AiSimTest {
         org.junit.Assert.assertTrue("caught $caught/5", caught >= 4)
     }
 
+    /** Results of [playerStyle]: per-minute rates over all matches. */
+    data class Duel(val caughtPerMin: Float, val killsPerMin: Float, val firstKill: Float, val huntsPerMin: Float, val minutes: Float)
+
     /**
-     * A scripted, player-like human on area 4: medium loops out of the yard, and it goes for any
-     * bot trail it can reach. Prints how catchable and how player-focused the bots are.
+     * A scripted, player-like human: medium loops out of the yard (out 1.6 s, across 1.4 s, home),
+     * and it goes for any bot trail within 5u. Returns how often the bots catch it and vice versa.
      */
-    @Test
-    fun playerStyleMatches() {
+    private fun playerStyle(levels: List<Int>, seeds: LongRange, secs: Float = 120f): Duel {
         Bot.Stats.reset()
         var playerKills = 0
         var playerDeaths = 0
         var minutes = 0f
-        for (seed in 1L..4L) {
-            val lv = Levels.get(3)
-            val e = Engine(lv, seed * 7)
+        var firstSum = 0f
+        var matches = 0
+        for (id in levels) for (seed in seeds) {
+            val lv = Levels.get(id)
+            val e = Engine(lv, seed * 7 + id)
             val me = e.addPlayer(1, "You", PALETTE[0], 0)
             me.lives = 99
             makeBots(e, lv.bots, 20, 1, lv.skill)
@@ -74,46 +78,68 @@ class AiSimTest {
             var t = 0f
             var phaseStart = 0f
             var heading = 0f
+            var first = secs
             val dt = 1f / 60f
-            while (!e.over && t < 120f) {
+            while (!e.over && t < secs) {
                 if (!me.alive) { e.update(dt); t += dt; continue }
                 me.touching = true
-                // opportunistic: cut the nearest bot trail within 5u
-                var best = 99f; var tx = 0f; var ty = 0f
-                for (b in e.players) if (b !== me && b.alive && b.trailing) {
-                    var k = 0
-                    while (k < b.trailCells.size) {
-                        val cx = (b.trailCells[k] % e.gw + 0.5f) / e.res; val cy = (b.trailCells[k] / e.gw + 0.5f) / e.res
-                        val d = Math.hypot((cx - me.x).toDouble(), (cy - me.y).toDouble()).toFloat()
-                        if (d < best) { best = d; tx = cx; ty = cy }
-                        k += 4
-                    }
-                }
-                me.target = if (best < 5f) kotlin.math.atan2(ty - me.y, tx - me.x) else {
-                    // a loop: out 1.6 s, across 1.4 s, then home
-                    val ph = t - phaseStart
-                    when {
-                        !me.trailing && ph > 4.5f -> { phaseStart = t; heading = (t * 1.7f) % 6.283f; heading }
-                        ph < 1.6f -> heading
-                        ph < 3f -> heading + 1.571f
-                        else -> kotlin.math.atan2(me.exitY - me.y, me.exitX - me.x)
-                    }
-                }
+                me.target = scriptedTarget(e, me, t - phaseStart, heading)
+                if (!me.trailing && t - phaseStart > 4.5f) { phaseStart = t; heading = (t * 1.7f) % 6.283f }
+                val before = me.deaths
                 e.update(dt); t += dt
+                if (me.deaths > before) {
+                    if (first == secs) first = t
+                    val k = e.players.firstOrNull { it.brain != null && me.lastKiller.contains(it.name) }?.brain
+                    if (k != null && k.preyId == me.id && k.mode in Bot.HUNT..Bot.SHADOW && k.mode != Bot.ENCIRCLE) Bot.Stats.interceptKills++
+                }
             }
             playerKills += me.kills
             playerDeaths += me.deaths
             minutes += t / 60f
+            firstSum += first
+            matches++
         }
+        return Duel(playerDeaths / minutes, playerKills / minutes, firstSum / matches, Bot.Stats.huntsOnHuman / minutes, minutes)
+    }
+
+    private fun scriptedTarget(e: Engine, me: Player, ph: Float, heading: Float): Float {
+        var best = 99f; var tx = 0f; var ty = 0f
+        for (b in e.players) if (b !== me && b.alive && b.trailing) {
+            var k = 0
+            while (k < b.trailCells.size) {
+                val cx = (b.trailCells[k] % e.gw + 0.5f) / e.res; val cy = (b.trailCells[k] / e.gw + 0.5f) / e.res
+                val d = Math.hypot((cx - me.x).toDouble(), (cy - me.y).toDouble()).toFloat()
+                if (d < best) { best = d; tx = cx; ty = cy }
+                k += 4
+            }
+        }
+        if (best < 5f) return kotlin.math.atan2(ty - me.y, tx - me.x)
+        return when {
+            !me.trailing && ph > 4.5f -> heading
+            ph < 1.6f -> heading
+            ph < 3f -> heading + 1.571f
+            else -> kotlin.math.atan2(me.exitY - me.y, me.exitX - me.x)
+        }
+    }
+
+    @Test
+    fun playerStyleMatches() {
+        for (id in 3..6) {
+            val d = playerStyle(listOf(id), 1L..3L)
+            println("AISIM area ${id + 1}: player caught/min=%.2f  bots caught by player/min=%.2f  first kill at %.0fs  hunts-on-player/min=%.2f"
+                .format(d.caughtPerMin, d.killsPerMin, d.firstKill, d.huntsPerMin))
+        }
+        val all = playerStyle((3..6).toList(), 1L..3L)
         val s = Bot.Stats
         println(
-            ("AISIM player-style: player caught/min=%.2f  hunts-on-player/min=%.2f  shadows-on-player/min=%.2f  " +
-                "bots caught by player/min=%.2f  avg bot excursion=%.2fs  avg bot trail=%.1fu")
-                .format(
-                    playerDeaths / minutes, s.huntsOnHuman / minutes, s.shadowsOnHuman / minutes, playerKills / minutes,
-                    s.excursionTime / maxOf(1, s.excursions),
-                    s.trailCells.toFloat() / maxOf(1, s.excursions) / (Rules.TRAIL_R * 2 * Rules.RES * Rules.RES),
-                ),
+            (
+                "AISIM areas 4-7: player caught/min=%.2f  bots caught by player/min=%.2f  first kill at %.0fs  " +
+                    "hunts/min=%.2f  intercepts %d/%d  avg bot excursion=%.2fs  avg bot trail=%.1fu"
+                ).format(
+                all.caughtPerMin, all.killsPerMin, all.firstKill, all.huntsPerMin, s.interceptKills, s.huntsOnHuman,
+                s.excursionTime / maxOf(1, s.excursions),
+                s.trailCells.toFloat() / maxOf(1, s.excursions) / (Rules.TRAIL_R * 2 * Rules.RES * Rules.RES),
+            ),
         )
     }
 
