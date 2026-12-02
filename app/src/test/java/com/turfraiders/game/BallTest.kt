@@ -51,4 +51,29 @@ class BallTest {
         assertEquals(e.balls.size, mirror.balls.size)
         assertEquals(e.balls[0].x, mirror.balls[0].x, 1e-4f)
     }
+
+    @Test
+    fun powerUpsUnlockAreaByArea() {
+        for (id in 0..6) {
+            val e = Engine(Levels.get(id), 9L + id)
+            e.addPlayer(1, "me", PALETTE[0], 0)
+            makeBots(e, 2, 20, 1, 0.5f)
+            e.fullCapture = true
+            e.start()
+            e.players[0].started = true
+            val seen = HashSet<Int>()
+            var gold = false
+            var t = 0f
+            while (t < 120f) {
+                e.update(1f / 30f); t += 1f / 30f
+                if (e.players.any { it.golden }) gold = true
+                for (b in e.balls) seen.add(b.type)
+                e.balls.clear() // keep them coming
+            }
+            val allowed = Levels.get(id).pickups.toSet()
+            assertTrue("area ${id + 1}: $seen within $allowed", allowed.containsAll(seen))
+            if (id == 0) assertEquals(setOf(Pickups.BEACH), seen)
+            assertEquals("golden pet only from area 5 (area ${id + 1})", id >= 4, gold)
+        }
+    }
 }
