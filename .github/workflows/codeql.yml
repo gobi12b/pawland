@@ -1,0 +1,47 @@
+# CodeQL security analysis for Java/Kotlin (manual build mode: CodeQL traces
+# a real, uncached Gradle compilation). Results: Security > Code scanning.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "41 4 * * 1" # weekly, picks up new CodeQL queries
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: codeql (java-kotlin)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/android-setup
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-and-quality
+
+      # CodeQL must observe the compiler: no build/configuration cache, no daemon.
+      - name: Compile (traced by CodeQL)
+        run: >
+          ./gradlew --no-daemon --no-build-cache --no-configuration-cache
+          -Dorg.gradle.caching=false compileDebugKotlin compileDebugUnitTestKotlin
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:java-kotlin

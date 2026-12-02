@@ -1,0 +1,9 @@
+# Default owner for everything in the repository.
+* @gobi12b
+
+# CI/CD, build and release configuration.
+/.github/ @gobi12b
+/scripts/ci/ @gobi12b
+/config/ @gobi12b
+*.gradle.kts @gobi12b
+/gradle/ @gobi12b
