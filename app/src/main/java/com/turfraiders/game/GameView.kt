@@ -558,8 +558,14 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             else -> null
         }
         val kf = e.player(koFollow)?.takeIf { it.alive }
-        if (koZoomT > 0f && !reduce) {
-            // pan to whoever caught you, limited to 360 dp/s and 1000 dp/s² so it eases in
+        if (koZoomT > 0f && koHold > 0f) {
+            // stay on the spot where you were caught while your pet's caught animation plays
+            koHold -= realDt
+            koPan.update(koX, koY, 360 * dp / u, 1000 * dp / u, realDt)
+            camX = koPan.x; camY = koPan.y
+            camSX.snap(camX); camSY.snap(camY)
+        } else if (koZoomT > 0f && !reduce) {
+            // then pan to whoever caught you, limited to 360 dp/s and 1000 dp/s² so it eases in
             koPan.update(kf?.rx ?: koX, kf?.ry ?: koY, 360 * dp / u, 1000 * dp / u, dt)
             camX = koPan.x; camY = koPan.y
             camSX.snap(camX); camSY.snap(camY)
@@ -595,6 +601,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         drawBlasts(c, e)
         drawGroundMarks(c, e, me)
         drawPlayers(c, e, me)
+        drawCaught(c, realDt) // real time: not slowed by slow-mo nor frozen by cards
         updateParticles(dt)
         drawParticles(c)
         drawNames(c, e, me)
@@ -612,7 +619,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             c.drawRect(3 * dp, 3 * dp, vw - 3 * dp, vh - 3 * dp, stroke)
         }
         // reduced-motion camera cut: a soft dim that never exceeds the flash limits
-        val cv = cutGuard.update(if (koCut > 0.15f) 0.25f else 0f, dt)
+        val cv = cutGuard.update(if (koHold <= 0f && koZoomT > 0f && koCut > 0.15f) 0.25f else 0f, dt)
         if (cv > 0.003f) { fill.color = ((cv * 255).toInt() shl 24) or (Look.DEEP and 0xFFFFFF); c.drawRect(0f, 0f, vw, vh, fill) }
         drawHud(c, e, me, realDt)
     }
@@ -1136,6 +1143,54 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     /** Feet of a pet sit a little below its position in the flat view, right on it in 3D. */
     private fun footOffset(k: Float) = if (tilt) 0f else 0.4f * u * k
 
+    /**
+     * A caught pet's last moment (~1.2 s): a little hop up, a dizzy spin and tip-over with x-x eyes
+     * under circling stars, then a soft puff of paws and it's gone.
+     */
+    private class CaughtAnim(val kind: Int, val color: Int, val x: Float, val y: Float, val face: Float, var t: Float = 0f, var puffed: Boolean = false)
+    private val caughtAnims = ArrayList<CaughtAnim>()
+    private var koHold = 0f
+
+    private fun drawCaught(c: Canvas, dt: Float) {
+        val it = caughtAnims.iterator()
+        while (it.hasNext()) {
+            val a = it.next()
+            a.t += dt
+            if (a.t > CAUGHT_ANIM) { it.remove(); continue }
+            if (!a.puffed && a.t > 0.85f) {
+                a.puffed = true
+                burst(a.x, a.y - 0.5f, 12, 0xFFFFF8E7.toInt(), 3f, 0.3f, 0.6f) // soft puff
+            }
+            if (!onScreen(a.x, a.y)) continue
+            project(a.x, a.y)
+            val calm = Comfort.reduce
+            val k = a.t / CAUGHT_ANIM
+            val base = 0.9f * u * pK
+            val hop = if (a.t < 0.3f) sin(PI.toFloat() * a.t / 0.3f) * base * (if (calm) 0.15f else 0.4f) else 0f
+            val tipK = ((a.t - 0.25f) / 0.55f).coerceIn(0f, 1f)
+            val tip = (if (calm) 35f else 90f) * tipK
+            val spin = if (calm) 1f else cos(tipK * 2f * PI.toFloat()).let { if (abs(it) < 0.15f) 0.15f else it }
+            val fade = if (a.t > 0.85f) 1f - (a.t - 0.85f) / (CAUGHT_ANIM - 0.85f) else 1f
+            val s = base * (0.6f + 0.4f * fade)
+            val foot = pY + (if (tilt) 0f else 0.4f * u * pK) - hop
+            c.saveLayerAlpha(null, (fade.coerceIn(0f, 1f) * 255).toInt())
+            c.save()
+            c.rotate(if (cos(a.face) >= 0f) -tip else tip, pX, foot)
+            c.scale(spin, 1f, pX, foot)
+            pets.draw(c, a.kind, pX, foot, s, a.color, cos(a.face), 0.6f, 0f, 0f, clock, Species.MOOD_DIZZY, shadow = false)
+            c.restore()
+            // three little stars circling above (~1.4 rev/s; slower with reduced motion)
+            for (i in 0 until 3) {
+                val ang = clock * (if (calm) 3f else 9f) + i * 2.094f
+                text.textAlign = Paint.Align.CENTER
+                text.textSize = base * 0.35f
+                text.color = 0xFFFFD166.toInt()
+                c.drawText("★", pX + cos(ang) * base * 0.6f, foot - base * 1.5f + sin(ang) * base * 0.16f, text)
+            }
+            c.restore()
+        }
+    }
+
     private fun drawPlayers(c: Canvas, e: Engine, me: Player?) {
         // far pets first so nearer ones overlap them
         drawOrder.clear()
@@ -1469,6 +1524,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 }
                 FxType.KO -> {
                     terr[f.who]?.let { fadeTerr[f.who] = Path(it); fadeT[f.who] = 0f }
+                    e.player(f.who)?.let { v -> if (near || f.who == myId) caughtAnims.add(CaughtAnim(v.char, v.color, f.x, f.y, faceA[v.id])) }
                     if (near || f.who == myId) {
                         burst(f.x, f.y, 26, col, 6f, 0.3f, 1.1f)
                     }
@@ -1533,11 +1589,12 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         bannerT = 2.4f
         koX = f.x; koY = f.y
         koFollow = if (killer != null && killer.id != session.myId) killer.id else 0
-        koZoomT = 1.2f
+        koZoomT = CAUGHT_ANIM + 0.4f // hold on the spot for the animation, then pan to the catcher
+        koHold = CAUGHT_ANIM
         if (me != null && me.out) {
             // a beat of slow-motion on the catcher before the card
             slowMo = 0.7f
-            cardWait = 1.1f
+            cardWait = CAUGHT_ANIM + 0.4f
         }
     }
 
@@ -1694,10 +1751,11 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         // --- caught with lives left: one short line under the HUD, a heart slips away, gone after 1.5 s
         if (me != null && !me.alive && !me.out && !e.over) {
             val t = Rules.RESPAWN - me.respawn
-            if (t < 1.5f) {
+            if (t >= CAUGHT_ANIM && t < CAUGHT_ANIM + 1.5f) { // after the caught animation
                 val killer = e.player(killerId)?.takeIf { it.id != me.id }
                 val line = if (killer == null) "Yard lost" else if (surroundedMe) "Surrounded by ${killer.name}" else "Caught by ${killer.name}"
-                val a = min(1f, min(t / 0.2f, (1.5f - t) / 0.3f)).coerceIn(0f, 1f)
+                val tt = t - CAUGHT_ANIM
+                val a = min(1f, min(tt / 0.2f, (1.5f - tt) / 0.3f)).coerceIn(0f, 1f)
                 text.textSize = 15 * dp
                 val tw = text.measureText(line)
                 val y = top + 96 * dp
@@ -1711,7 +1769,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 for (k in 0 until n) {
                     val hx = vw / 2 + (k - (n - 1) / 2f) * 18 * dp
                     val lost = k == n - 1
-                    val f = if (lost) (1f - ((t - 0.2f) / 0.8f).coerceIn(0f, 1f)) else 1f
+                    val f = if (lost) (1f - ((tt - 0.2f) / 0.8f).coerceIn(0f, 1f)) else 1f
                     if (f <= 0f) continue
                     emoji.alpha = (f * 255).toInt()
                     c.save(); c.scale(0.6f + 0.4f * f, 0.6f + 0.4f * f, hx, y + 18 * dp)
@@ -2188,6 +2246,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     companion object {
         private const val TICK = Rules.COUNTDOWN / 3f
         private const val REVEAL = 0.3f
+        private const val CAUGHT_ANIM = 1.2f        // length of the caught animation (s)
         private const val STEP = 1f / 120f            // fixed simulation step
         private val BY_DEPTH = Comparator<Player> { a, b -> a.ry.compareTo(b.ry) }
         private val DASH = floatArrayOf(0.5f, 0.35f)
