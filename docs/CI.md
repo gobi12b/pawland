@@ -1,0 +1,214 @@
+# Pawland CI/CD
+
+Workflows live in `.github/workflows/`:
+
+| Workflow | File | Purpose |
+|---|---|---|
+| **CI** | `android.yml` | Checks, builds and releases (this document) |
+| **CodeQL** | `codeql.yml` | Security analysis of the Java/Kotlin code |
+| Dependabot | `.github/dependabot.yml` | Weekly update PRs for GitHub Actions and Gradle (AGP, JUnit, wrapper) |
+
+## Pipeline
+
+```
+                     ┌──────────────────┐
+ push / PR / tag ──► │ validate         │ wrapper validation · no credential files · gitleaks (full history)
+                     │ static-analysis  │ ktlint (changed lines) · detekt (baseline)
+                     │ lint             │ Android Lint (baseline) → SARIF + HTML/XML reports
+                     │ test             │ JUnit unit tests → summary + annotations + reports
+                     │ build            │ debug + release APK · size budget · apkanalyzer · APK secret scan · R8 mapping
+                     └────────┬─────────┘   (all five run in parallel)
+                              │ needs: all five green
+                              ▼
+                     ┌──────────────────┐
+                     │ release          │ main → rolling pre-release   ·   vX.Y.Z tag → versioned release
+                     └──────────────────┘
+ schedule / manual ─► drift-report         Gradle / AGP / SDK platform drift in the job summary
+```
+
+The five check jobs are independent and run in parallel, so the wall-clock time is
+that of the slowest job (about 2–3 minutes with a warm cache). `release` only runs
+when every check passed.
+
+## Triggers per branch / tag
+
+| Event | Checks | Release |
+|---|---|---|
+| Push to any branch (`feature/*`, `fix/*`, `dev`, …) | all five | – |
+| Pull request into `main` | all five (required by branch protection) | – |
+| Push to `main` (i.e. a merged PR) | all five | **rolling pre-release** `rolling` |
+| Push of a tag `vX.Y.Z` (or `vX.Y.Z-rc.1`) | all five | **versioned GitHub Release** |
+| Weekly schedule (Mon 03:23 UTC) | all five + `drift-report` | – |
+| Manual (`gh workflow run CI --ref main`) | all five + `drift-report` | rolling pre-release (on `main`) |
+
+Superseded runs on the same branch/PR are cancelled (`concurrency`); runs on `main`
+and tags are never cancelled because they publish releases.
+
+### Releases
+
+* **Rolling (`main`)**: the `rolling` tag is force-moved to the newest `main` commit and
+  the pre-release assets are replaced. Stable download link:
+  `https://github.com/gobi12b/pawland/releases/download/rolling/pawland-main.apk`
+  (+ `.sha256` and the R8 mapping). It is never marked "Latest".
+* **Versioned**: push an annotated tag, e.g.
+  ```
+  git tag -a v0.2.0 -m "Pawland 0.2.0" && git push origin v0.2.0
+  ```
+  CI builds with `versionName=0.2.0`, creates the release with auto-generated notes
+  (PRs/commits since the previous tag) and attaches `pawland-v0.2.0.apk`,
+  `pawland-v0.2.0.apk.sha256` and `pawland-v0.2.0-mapping.txt`. Tags with a suffix
+  (`v0.2.0-rc.1`) become pre-releases.
+* Publishing (`scripts/ci/publish-release.sh`) is idempotent and retries transient API
+  errors, so a failed release job can simply be re-run.
+
+### Versioning
+
+`app/build.gradle.kts` reads Gradle properties:
+
+| Property | CI value | Local default |
+|---|---|---|
+| `versionName` | tag without `v` (`0.2.0`), else `<last tag>-build.<run>+<sha>` | `0.0.0-local` |
+| `versionCode` | `github.run_number` of the CI workflow (monotonic) | `1` |
+
+```
+./gradlew assembleRelease -PversionName=1.2.3 -PversionCode=42
+```
+
+The workflow file keeps the name `android.yml` because renaming it would restart
+`run_number` (and therefore `versionCode`) at 1.
+
+### Signing
+
+The release build uses a real key only when **all four** repository secrets exist;
+otherwise it is signed with the debug key (installable for testing, not for Play):
+
+| Secret | Content |
+|---|---|
+| `SIGNING_KEYSTORE_BASE64` | `base64 -w0 release.jks` |
+| `SIGNING_STORE_PASSWORD` | keystore password |
+| `SIGNING_KEY_ALIAS` | key alias |
+| `SIGNING_KEY_PASSWORD` | key password |
+
+CI decodes the keystore to `$RUNNER_TEMP` (never into the workspace) and exposes it to
+Gradle as `SIGNING_STORE_FILE` etc. Secrets are not used for pull-request builds. The
+`build` job summary shows which certificate signed the APK.
+
+## What each job checks
+
+### `validate`
+* `gradle/actions/wrapper-validation` – the committed `gradle-wrapper.jar` is an official one.
+* `scripts/ci/check-forbidden-files.sh` – no keystores (`*.jks`, `*.p12`, …), `local.properties`,
+  `.env`, `google-services.json`, … are tracked.
+* **gitleaks** over the full git history (SARIF → code scanning).
+
+Together with GitHub **secret scanning + push protection** (enabled on the repository),
+this keeps credentials out of the repo.
+
+### `static-analysis` (no Gradle needed, ~30 s)
+* **ktlint** 1.8 (rules in `.editorconfig`; layout-only wrapping rules disabled for the
+  game's compact style). Findings on lines **added or changed** by the push/PR fail the
+  job as annotations; pre-existing findings on untouched lines are only listed. This
+  avoids a line-number baseline that would go stale whenever someone edits a file.
+  Fix locally with `ktlint --format <file>`.
+* **detekt** 1.23 (`config/detekt/detekt.yml` on top of the defaults) with
+  `config/detekt/baseline.xml` (signature-based, stable across edits). New findings fail.
+* Both upload SARIF to code scanning (Security tab + PR annotations).
+
+### `lint`
+* `./gradlew lintDebug` with `abortOnError=true`, `warningsAsErrors=false` and the baseline
+  `app/lint-baseline.xml`: existing issues are recorded, **new errors fail**.
+* HTML/XML/SARIF reports are uploaded as the `lint-reports` artifact; SARIF goes to code scanning.
+* `checkReleaseBuilds=false`: `assembleRelease` doesn't repeat lint, because this job
+  already gates every change.
+
+### `test`
+* `./gradlew testDebugUnitTest`; JUnit XML is summarised in the job summary with
+  annotations for failures (`mikepenz/action-junit-report`); `test-reports` artifact.
+
+### `build`
+* `assembleDebug assembleRelease` (R8 minify + resource shrinking) with version properties.
+* Fails if the R8 `mapping.txt` is missing; the mapping is archived with the APKs.
+* `scripts/ci/apk-report.sh`:
+  * **size budget**: fail above **300 KB** (`APK_BUDGET_KB`), warn above 85 %;
+  * `apkanalyzer` summary (ids, versions, SDKs, permissions, debuggable, download size,
+    largest entries) and `apksigner` certificate in the job summary;
+  * fails if the release APK is **debuggable**, contains credential-like files, or
+    **gitleaks** finds a secret in its contents (text files + strings of `classes.dex`
+    and `resources.arsc`).
+* Artifact `pawland-apk`: release + debug APK, SHA-256, R8 mapping (14 days; 90 on main/tags).
+
+### `release`
+See [Releases](#releases). Only this job has `contents: write`.
+
+### `drift-report` (weekly / manual)
+Compares Gradle wrapper, AGP and the newest SDK platform with what the project uses
+(informational). Library/plugin/action bumps come from Dependabot.
+
+### CodeQL (`codeql.yml`)
+`java-kotlin` with `build-mode: manual`: CodeQL traces an uncached
+`compileDebugKotlin compileDebugUnitTestKotlin` (no daemon/build cache, otherwise
+nothing would be compiled and observed). Runs on PRs, `main` and weekly. It is not a
+required check; alerts show in Security → Code scanning and on PRs.
+
+## Speed
+
+* Five independent jobs in parallel; `release` waits for all.
+* `gradle/actions/setup-gradle` caches the wrapper, dependencies, Gradle **build cache**
+  (`org.gradle.caching=true`) and **configuration cache**; cache entries are written only
+  from `main` and read everywhere else.
+* The runner's preinstalled Android SDK is used; `sdkmanager` only runs if a package is missing.
+* ktlint/detekt/gitleaks are pinned, checksum-verified downloads cached with `actions/cache`
+  (`scripts/ci/install-tools.sh`); `static-analysis` and `validate` don't start Gradle at all.
+* Lint is not repeated inside `assembleRelease`.
+
+## Security & permissions
+
+* Workflow default `permissions: contents: read`; each job adds only what it needs
+  (`security-events: write` for SARIF, `checks: write` for test annotations,
+  `contents: write` only in `release`).
+* Actions are pinned to major versions and updated by Dependabot; CLI tools are pinned
+  by version **and** SHA-256.
+* Fork PRs get a read-only token, so SARIF upload is skipped for them.
+
+## Branch protection (`main`)
+
+* Pull request required (0 approvals; owner-only repo), no force pushes, no deletion.
+* Required status checks (strict / branch must be up to date):
+  `validate`, `static-analysis`, `lint`, `test`, `build`.
+* Admins are not forced (owner can still bypass in an emergency).
+
+## Troubleshooting
+
+* **A push/merge to `main` didn't start a run, or the release step failed with
+  `HTTP 403: Resource not accessible by integration`.** Pushes to `main` *do* trigger
+  the workflow; the misses seen on 2026-12-02 coincided with a GitHub incident
+  ("Incident with Webhooks and Actions", from 16:26 UTC: delayed/dropped webhooks and
+  workflow triggers, `pull_request` runs not created). Check
+  <https://www.githubstatus.com>, then start the run manually — on `main` this also
+  publishes the rolling release:
+  ```
+  gh workflow run CI --ref main
+  ```
+  Release publishing is idempotent and retried, so re-running a failed `release` job
+  is always safe (`gh run rerun <id> --failed`).
+* **A PR shows no `pull_request` run** – a PR with merge conflicts gets no
+  `pull_request` runs; resolve the conflict (merge `main`). The `push` run of the same
+  head commit reports the same check names, which also satisfy branch protection.
+
+## Maintaining baselines
+
+* Android Lint: fix the issue, or (deliberately) `./gradlew updateLintBaseline`.
+* detekt: `java -jar ~/.cache/pawland-ci-tools/detekt-cli.jar --input app/src/main/java,app/src/test/java --build-upon-default-config --config config/detekt/detekt.yml --baseline config/detekt/baseline.xml --create-baseline`
+* Tools locally: `scripts/ci/install-tools.sh` (downloads to `~/.cache/pawland-ci-tools`).
+
+## Future work
+
+* **Real signing key** – create an upload keystore, add the four `SIGNING_*` secrets
+  (ideally in a protected `release` environment), and consider Play App Signing + AAB
+  (`bundleRelease`).
+* **Instrumented tests** – there are no `androidTest` tests yet; when added, run them with
+  `reactivecircus/android-emulator-runner` (KVM-enabled `ubuntu-latest`, cached AVD
+  snapshot) in a non-required job.
+* Fix the two `NewApi` lint findings in the baseline (`lockHardwareCanvas` needs API 26;
+  `windowLayoutInDisplayCutoutMode` needs API 27, use `values-v27`) since `minSdk` is 24.
+* Upgrade Gradle 9.6 → latest and AGP 9.4 → latest when Dependabot proposes it.
