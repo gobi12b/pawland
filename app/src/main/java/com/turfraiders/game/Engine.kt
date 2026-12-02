@@ -58,7 +58,7 @@ object Rules {
     const val BOOST = 1.1f            // full-deflection joystick speed
     const val SPAWN_R = 2.6f
     const val BALL_R = 3.2f           // a popped beach ball claims this circle (units)
-    const val BALL_TOUCH = 0.9f       // touching distance to pop it
+    const val BALL_TOUCH = 1.05f      // touching distance (matches the bigger icons)
     const val BALL_EVERY = 9f         // seconds between new balls
     const val BALL_MAX = 3            // at most this many power-ups on the map
     const val ZOOM_TIME = 4f          // bone zoomies

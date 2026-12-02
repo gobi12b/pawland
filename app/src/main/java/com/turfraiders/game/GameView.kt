@@ -1185,7 +1185,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             if (!onScreen(b.x, b.y)) continue
             project(b.x, b.y)
             val grow = min(1f, b.age / 0.4f).let { 1f + 1.7f * (it - 1f) * (it - 1f) * (it - 1f) + 0.7f * (it - 1f) * (it - 1f) }
-            val r = 0.55f * u * pK * grow
+            val r = 0.75f * u * pK * grow
             val bob = sin(clock * 3.5f + b.x) * r * (if (Comfort.reduce) 0.05f else 0.15f)
             fill.color = 0x33000000
             tmp.set(pX - r * 0.9f, pY - r * 0.22f, pX + r * 0.9f, pY + r * 0.22f)
@@ -1706,8 +1706,8 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                     revX[f.who] = f.x; revY[f.who] = f.y
                     revR[f.who] = Rules.BALL_R + 0.5f
                     capT[f.who] = clock
-                    if (near || f.who == myId) {
-                        Audio.play(Sfx.POP, if (f.who == myId) 1f else 0.6f)
+                    if (f.who == myId) {
+                        Audio.play(Sfx.POP)
                         for (k in 0 until 6) burst(f.x, f.y - 0.6f, 6, BALL_COLORS[k], 6f, 0.28f, 1.1f)
                         ring(f.x, f.y, 18, 0xFFFFFFFF.toInt(), 6f)
                     }
@@ -1717,14 +1717,13 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                     }
                 }
                 FxType.PICKUP -> {
-                    if (near || f.who == myId) burst(f.x, f.y - 0.6f, 14, PICK_RING[f.value.coerceIn(0, 3)], 4f, 0.24f, 0.8f)
+                    // only your own pickups get the burst, sound and banner; a rival's is silent
                     if (f.who == myId) {
+                        burst(f.x, f.y - 0.6f, 14, PICK_RING[f.value.coerceIn(0, 3)], 4f, 0.24f, 0.8f)
                         powerBanner(Pickups.title[f.value.coerceIn(0, 3)], Pickups.hint[f.value.coerceIn(0, 3)])
                         val snd = when (f.value) { Pickups.BONE -> Sfx.ZOOM; Pickups.BUBBLE -> Sfx.BUBBLE; Pickups.YARN -> Sfx.YARN; else -> -1 }
                         if (snd >= 0) Audio.play(snd)
                         haptic(confirmHaptic)
-                    } else if (near && f.value != Pickups.BEACH) {
-                        Audio.play(when (f.value) { Pickups.BONE -> Sfx.ZOOM; Pickups.BUBBLE -> Sfx.BUBBLE; else -> Sfx.YARN }, 0.4f)
                     }
                 }
                 FxType.GOLD_NEW -> {
