@@ -5,11 +5,14 @@ import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -50,6 +53,11 @@ class MainActivity : Activity() {
     private var discovery: LanDiscovery? = null
     private var lastLobby = Triple(emptyList<LobbyEntry>(), 0, 0)
 
+    /** What to do once the local-network permission is granted. */
+    private var afterNetPermission: (() -> Unit)? = null
+    /** A pawland://join link that arrived before we could act on it. */
+    private var pendingJoin: Pair<String, Int>? = null
+
     private var screen = "menu"
 
     private val playerName: String get() = prefs.getString("name", null)?.takeIf { it.isNotBlank() } ?: "You"
@@ -70,6 +78,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { handleBack() }
         }
+        pendingJoin = joinTarget(intent)
         // First launch drops straight into the guided first area; the menu is one tap away after.
         Comfort.load(this)
         Bot.log = { android.util.Log.d("PawlandAI", it) }
@@ -93,8 +102,33 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val target = joinTarget(intent) ?: return
+        when (screen) {
+            "pse" -> pendingJoin = target
+            "game" -> toast("Finish this round first, then scan the party code again")
+            else -> joinLink(target)
+        }
+    }
+
+    /** Only private (LAN) addresses are accepted from a link, so a link can't point us at the internet. */
+    private fun joinTarget(intent: Intent?): Pair<String, Int>? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val t = NetUtil.parseJoin(intent.dataString ?: return null) ?: return null
+        return t.takeIf { NetUtil.isPrivate(it.first) }
+    }
+
+    private fun joinLink(target: Pair<String, Int>) {
+        closeNetwork()
+        session = null
+        withLocalNetwork { connectTo(target.first, target.second) }
+    }
+
     override fun onResume() {
         super.onResume()
+        // back from Settings with the permission switched on
+        if (screen == "netPermission" && LocalNet.granted(this)) runAfterNetPermission()
         hideSystemBars()
         Audio.resume()
         gameView?.resume()
@@ -145,7 +179,13 @@ class MainActivity : Activity() {
     }
 
     private fun firstScreen() {
-        if (!prefs.getBoolean("tutorialDone", false) && unlocked == 0) startLevel(0) else showMenu()
+        val join = pendingJoin
+        pendingJoin = null
+        when {
+            join != null -> joinLink(join)
+            !prefs.getBoolean("tutorialDone", false) && unlocked == 0 -> startLevel(0)
+            else -> showMenu()
+        }
     }
 
     /** Static (no animation) photosensitivity warning; shown once, and from ⚙ → Health & safety. */
@@ -549,8 +589,8 @@ class MainActivity : Activity() {
             dlg?.dismiss()
             act()
         }
-        box.button("🏠  Host a party", Look.SUN) { go { showHostLobby() } }
-        box.button("🔎  Join a party", Look.SKY) { go { showJoin() } }
+        box.button("🏠  Host a party", Look.SUN) { go { withLocalNetwork { showHostLobby() } } }
+        box.button("🔎  Join a party", Look.SKY) { go { withLocalNetwork { showJoin() } } }
         dlg = AlertDialog.Builder(this).setView(box).setOnDismissListener { hideSystemBars() }.show()
     }
 
@@ -728,15 +768,36 @@ class MainActivity : Activity() {
             host = h
         }
         val h = host!!
-        val ip = Msg.localIp()
+        val addrs = LocalNet.partyAddresses()
+        val best = addrs.firstOrNull()
+        val portSuffix = if (h.port != Msg.PORT) ":${h.port}" else ""
         page {
             label("Pet party", 40f, Look.CREAM).apply { typeface = Look.script }
-            label(
-                if (ip != null) "Your address: $ip${if (h.port != Msg.PORT) ":${h.port}" else ""}"
-                else "Not on Wi-Fi! Connect to Wi-Fi or turn on your hotspot.",
-                16f, if (ip != null) Color.WHITE else 0xFFFFC2C2.toInt(), bold = true, topDp = 14,
-            )
-            label("Friends: join the same Wi-Fi (or your hotspot), open Pawland and tap “Play with friends”, then Join.", 13f, Look.MINT)
+            if (best != null) {
+                label("Friends join with this address", 14f, Look.MINT, topDp = 10)
+                label(best.ip + portSuffix, 38f, Color.WHITE, bold = true, topDp = 2).apply {
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    setTextIsSelectable(true)
+                }
+                val others = addrs.drop(1)
+                if (others.isNotEmpty()) {
+                    label("Also try: " + others.joinToString { it.ip + portSuffix }, 13f, 0xCCFFFFFF.toInt(), topDp = 2)
+                }
+                Qr.encode(NetUtil.joinLink(best.ip, h.port))?.let { m ->
+                    val side = (196 * dp).toInt()
+                    addView(QrView(context, m), LinearLayout.LayoutParams(side, side).apply {
+                        topMargin = (12 * dp).toInt()
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    })
+                    label("…or scan this with a friend's camera", 13f, Look.MINT, topDp = 6)
+                }
+            } else {
+                label(
+                    "Not on Wi-Fi! Connect to Wi-Fi or turn on your Hotspot, then tap Refresh.",
+                    16f, 0xFFFFC2C2.toInt(), bold = true, topDp = 14,
+                )
+            }
+            button("↻  Refresh address", 0x33FFFFFF, height = 44) { showHostLobby() }
             label("Players", 13f, Look.MINT, topDp = 20)
             hostLobbyList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             addView(hostLobbyList)
@@ -748,6 +809,11 @@ class MainActivity : Activity() {
                 { hostBots = (hostBots + 1).coerceAtMost(10); broadcastLobby() })
             button("🐾  Start", Look.SUN) { hostStartMatch() }
             button("Close party", 0x33FFFFFF) { closeNetwork(); showMenu() }
+            label(
+                "Friend can't connect? Some Wi-Fi routers keep phones apart. Turn on your Hotspot, " +
+                    "have your friend join it, then tap Refresh: no internet needed.",
+                12f, 0xAAFFFFFF.toInt(), topDp = 18,
+            )
         }
         refreshHostLobby()
     }
@@ -807,46 +873,70 @@ class MainActivity : Activity() {
     private fun showJoin() {
         screen = "join"
         Audio.music(0)
+        val mine = LocalNet.partyAddresses()
         var listBox: LinearLayout? = null
         page {
             label("Join a party", 40f, Look.CREAM).apply { typeface = Look.script }
-            label("Be on the same Wi-Fi as the host (or connected to the host's hotspot).", 13f, Look.MINT)
+            if (mine.isEmpty()) {
+                label("You're not on Wi-Fi. Join the host's Wi-Fi or hotspot first.", 14f, 0xFFFFC2C2.toInt(), bold = true)
+            } else {
+                label("Be on the same Wi-Fi as the host (or the host's hotspot). You're ${mine.first().ip}.", 13f, Look.MINT)
+            }
             label("Parties nearby", 13f, Look.MINT, topDp = 20)
             listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             addView(listBox)
             listBox!!.label("Searching… 🔍", 15f, 0xAAFFFFFF.toInt())
-            label("…or type the host's address", 13f, Look.MINT, topDp = 24)
+            label("…or type the address from the host's screen", 13f, Look.MINT, topDp = 24)
             val ip = input("e.g. 192.168.1.20", prefs.getString("lastIp", "") ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+            val err = label("Type the numbers shown on the host's screen, like 192.168.1.20", 13f, 0xFFFFC2C2.toInt())
+            err.visibility = View.GONE
             button("Connect", Look.SUN) {
                 val raw = ip.text.toString().trim()
-                if (raw.isEmpty()) return@button
+                val target = NetUtil.parseJoin(raw)
+                if (target == null) {
+                    err.visibility = View.VISIBLE
+                    return@button
+                }
                 prefs.edit().putString("lastIp", raw).apply()
-                val parts = raw.split(":")
-                connectTo(parts[0], parts.getOrNull(1)?.toIntOrNull() ?: Msg.PORT)
+                connectTo(target.first, target.second)
             }
             button("Back", 0x33FFFFFF) { closeNetwork(); showMenu() }
         }
         discovery?.stop()
+        var anyFound = false
         discovery = LanDiscovery(this) { found ->
             val box = listBox ?: return@LanDiscovery
             if (screen != "join") return@LanDiscovery
+            anyFound = anyFound || found.isNotEmpty()
             box.removeAllViews()
             if (found.isEmpty()) box.label("Searching… 🔍", 15f, 0xAAFFFFFF.toInt())
             for (f in found) box.button("🐾  ${f.name}'s party", Look.SUN) { connectTo(f.host, f.port) }
         }.also { it.start() }
+        listBox?.postDelayed({
+            val box = listBox ?: return@postDelayed
+            if (screen != "join" || anyFound) return@postDelayed
+            box.removeAllViews()
+            box.label("Nothing found yet. Type the address shown on the host's screen below.", 14f, 0xCCFFFFFF.toInt())
+        }, SEARCH_HINT_MS)
     }
 
     private fun connectTo(addr: String, port: Int) {
         discovery?.stop()
         discovery = null
         client?.close()
+        client = null
         screen = "clientLobby"
         page {
             label("Connecting… 💫", 26f, Look.CREAM, bold = true)
             label("$addr:$port", 14f, Look.MINT)
             button("Cancel", 0x33FFFFFF) { closeNetwork(); showMenu() }
         }
-        val c = LanClient(addr, port, playerName, playerChar, object : LanClient.Events {
+        val events = object : LanClient.Events {
+            override fun onFailed(error: Exception) {
+                if (client == null) return
+                client = null
+                showJoinFailed(addr, port, error)
+            }
             override fun onConnected(myId: Int) { if (screen == "clientLobby") showClientLobby() }
             override fun onLobby(players: List<LobbyEntry>, bots: Int, level: Int) {
                 lastLobby = Triple(players, bots, level)
@@ -864,9 +954,97 @@ class MainActivity : Activity() {
                 toast(reason)
                 showMenu()
             }
-        })
+        }
+        val c = LanClient(addr, port, playerName, playerChar, events, LocalNet.binderFor(this, addr))
         client = c
         c.connect()
+    }
+
+    /** Explains why joining failed in plain words, with the most likely fix. */
+    private fun showJoinFailed(addr: String, port: Int, error: Exception) {
+        screen = "joinFailed"
+        val mine = LocalNet.partyAddresses()
+        val problem = NetUtil.diagnose(error, LocalNet.granted(this), mine, addr)
+        val (title, body) = NetUtil.advice(problem, addr, mine)
+        android.util.Log.i("Pawland", "join $addr:$port failed: $problem ($error)")
+        page {
+            label(title, 26f, Look.CREAM, bold = true, topDp = 8)
+            label(body, 15f, Look.CREAM, topDp = 16).gravity = Gravity.START
+            if (problem == JoinProblem.PERMISSION && !LocalNet.granted(this@MainActivity)) {
+                button("Allow nearby devices", Look.SUN) {
+                    afterNetPermission = { connectTo(addr, port) }
+                    showNetPermission(prefs.getBoolean("netAsked", false))
+                }
+            }
+            button("Try again", Look.SUN) { connectTo(addr, port) }
+            button("Use another address", Look.SKY) { showJoin() }
+            button("Back to menu", 0x33FFFFFF) { closeNetwork(); showMenu() }
+        }
+    }
+
+    // ------------------------------------------------------------ local network permission
+
+    /** Runs [then] once Android lets us talk to phones on the Wi-Fi (Android 17+ asks the user first). */
+    private fun withLocalNetwork(then: () -> Unit) {
+        if (LocalNet.granted(this)) {
+            then()
+            return
+        }
+        afterNetPermission = then
+        showNetPermission(prefs.getBoolean("netAsked", false))
+    }
+
+    private fun runAfterNetPermission() {
+        val then = afterNetPermission ?: return
+        afterNetPermission = null
+        then()
+    }
+
+    private fun showNetPermission(askedBefore: Boolean) {
+        screen = "netPermission"
+        Audio.music(0)
+        // after a second "Don't allow" Android stops showing the dialog: only Settings can turn it on
+        val blocked = askedBefore && !shouldShowRequestPermissionRationale(LocalNet.PERMISSION)
+        page {
+            label("📶", 48f, topDp = 8)
+            label("Let Pawland find your friends", 26f, Look.CREAM, bold = true, topDp = 8)
+            label(
+                "To play together, Android needs your OK for Pawland to talk to the other phones on your Wi-Fi " +
+                    "(the “Nearby devices” permission). Pawland only connects to the phones in your party.",
+                15f, Look.CREAM, topDp = 16,
+            )
+            if (blocked) {
+                label(
+                    "It's switched off. In Settings tap Permissions → Nearby devices → Allow, then come back.",
+                    15f, Look.SUN, bold = true, topDp = 16,
+                )
+                button("Open Settings", Look.SUN) { openAppSettings() }
+            } else {
+                if (askedBefore) label("Without it, phones can't see each other.", 14f, Look.SUN, topDp = 16)
+                button("Allow", Look.SUN) {
+                    prefs.edit().putBoolean("netAsked", true).apply()
+                    requestPermissions(arrayOf(LocalNet.PERMISSION), REQ_LOCAL_NETWORK)
+                }
+            }
+            button("Not now", 0x33FFFFFF) {
+                afterNetPermission = null
+                showMenu()
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_LOCAL_NETWORK) return
+        if (LocalNet.granted(this)) runAfterNetPermission() else if (afterNetPermission != null) showNetPermission(true)
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } catch (_: Exception) {
+            toast("Open Settings → Apps → Pawland → Permissions → Nearby devices")
+        }
     }
 
     private fun showClientLobby() {
@@ -897,5 +1075,10 @@ class MainActivity : Activity() {
         client?.close(); client = null
         hostLobbyList = null
         clientLobbyList = null
+    }
+
+    private companion object {
+        const val REQ_LOCAL_NETWORK = 7
+        const val SEARCH_HINT_MS = 8000L
     }
 }
