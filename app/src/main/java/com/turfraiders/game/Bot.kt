@@ -263,7 +263,7 @@ class Bot(seed: Long, private val skill: Float) {
                 val b = o.brain
                 if (o !== p && b != null && b.preyId == q.id && (b.mode == HUNT || b.mode == COUNTER || b.mode == SHADOW)) on++
             }
-            if (on >= 2) return false
+            if (on >= (if (Difficulty.current == Difficulty.HARD) 3 else 2)) return false
         }
         if (!q.human) return true
         val mul = e.level.huntHumanMul
@@ -284,7 +284,7 @@ class Bot(seed: Long, private val skill: Float) {
             val qHomeX = foundX
             val qHomeY = foundY
             // the player is worth chasing even when it's a bit slower to reach than a bot
-            val pref = if (q.human) 2.2f else 0f
+            val pref = if (q.human) 2.2f * max(1f, Difficulty.current.huntMul) else 0f
             // pincer: if a teammate is already on the player, favour cutting their way home
             val homeBonus = if (q.human && othersOnHuman(e, p, q) > 0) 1.0f else 0f
             // existing trail

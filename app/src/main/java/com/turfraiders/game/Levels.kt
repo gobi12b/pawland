@@ -24,13 +24,19 @@ class Level(
     val shape: (Float, Float) -> Boolean, // u, v in [-1, 1]
 ) {
     /** Lives for the human in the Pet World (party matches always use 1). */
-    val lives get() = when { id <= 1 -> 3; id <= 3 -> 2; else -> 1 }
+    val lives get() = (when { id <= 1 -> 3; id <= 3 -> 2; else -> 1 } + Difficulty.current.livesAdd).coerceIn(1, 4)
     /** Seconds after the start before any bot may go hunting. */
-    val huntDelay get() = if (id == 0) 25f else 10f // area 1 is gentle; elsewhere just the first 10 s
+    val huntDelay get() = ((if (id == 0) 25f else 10f) + Difficulty.current.huntDelayAdd).coerceAtLeast(3f) // area 1 gentlest
     /** Bots move a little slower than you, most of all early on. */
-    val botSpeed get() = when (id) { 0 -> 0.75f; 1 -> 0.8f; 2 -> 0.85f; 3 -> 0.88f; 4 -> 0.9f; 5 -> 0.92f; else -> 0.95f }
+    val botSpeed get() =
+        (when (id) { 0 -> 0.75f; 1 -> 0.8f; 2 -> 0.85f; 3 -> 0.88f; 4 -> 0.9f; 5 -> 0.92f; else -> 0.95f } * Difficulty.current.speedMul)
+            .coerceAtMost(1f)
     /** Scales a bot's urge to hunt when the prey is a human. */
-    val huntHumanMul get() = if (id == 0) 0.1f else 1f // from area 2 on, you're the main target
+    val huntHumanMul get() = (if (id == 0) 0.1f else 1f) * Difficulty.current.huntMul // from area 2 on, you're the main target
+    /** Bot cleverness after the chosen difficulty. */
+    val botSkill get() = (skill + Difficulty.current.skillAdd).coerceIn(0.1f, 1f)
+    /** Rivals in the area after the chosen difficulty. */
+    val botCount get() = (bots + Difficulty.current.botsAdd).coerceAtLeast(1)
 
     fun buildMask(n: Int): BooleanArray {
         val m = BooleanArray(n * n)
