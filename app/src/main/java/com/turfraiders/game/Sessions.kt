@@ -37,7 +37,7 @@ class LocalSession(val level: Level, name: String, char: Int) : GameSession() {
 
     init {
         engine.addPlayer(1, name, PALETTE[0], char).lives = level.lives
-        makeBots(engine, level.bots, 20, 1, level.skill, setOf(char))
+        makeBots(engine, level.botCount, 20, 1, level.botSkill, setOf(char))
         engine.fullCapture = true
         engine.timed = false
         engine.waitForStart = true
@@ -100,7 +100,7 @@ class HostSession(override val engine: Engine, private val host: LanHost) : Game
             val e = Engine(level)
             e.addPlayer(1, myName, PALETTE[0], myChar)
             remotes.forEachIndexed { k, c -> e.addPlayer(c.id, c.name, PALETTE[(k + 1) % PALETTE.size], c.char) }
-            makeBots(e, bots, 20, remotes.size + 1, level.skill, (remotes.map { it.char } + myChar).toSet())
+            makeBots(e, bots, 20, remotes.size + 1, level.botSkill, (remotes.map { it.char } + myChar).toSet())
             e.trackDirty = true
             e.start()
             e.startDelay = Rules.COUNTDOWN

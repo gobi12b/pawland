@@ -69,6 +69,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Audio.musicOn = prefs.getBoolean("music", true)
         Audio.sfxOn = prefs.getBoolean("sfx", true)
+        Difficulty.current = Difficulty.of(prefs.getString("difficulty", null))
         Audio.init()
         if (prefs.getInt("roster", 1) < 2) {
             // the roster shrank from 14 to 8 pets: keep everyone on their nearest pet
@@ -474,6 +475,40 @@ class MainActivity : Activity() {
             })
             addView(play, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (96 * dp).toInt()).apply { topMargin = (30 * dp).toInt() })
             if (!Comfort.reduce) play.breathe(1.03f, 1600)
+
+            // difficulty: three chips, the chosen one filled
+            val diffRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            val chips = ArrayList<TextView>()
+            fun paintChips() {
+                Difficulty.values().forEachIndexed { k, d ->
+                    val on = d == Difficulty.current
+                    chips[k].setTextColor(if (on) Look.DEEP else Look.CREAM)
+                    chips[k].background = GradientDrawable().apply {
+                        cornerRadius = 18 * dp
+                        setColor(if (on) Look.SUN else 0x33FFFFFF)
+                        if (on) setStroke((2 * dp).toInt(), Look.DEEP)
+                    }
+                }
+            }
+            for (d in Difficulty.values()) {
+                val chip = TextView(context).apply {
+                    text = "${d.emoji} ${d.label}"; textSize = 14f; gravity = Gravity.CENTER
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    contentDescription = "Difficulty ${d.label}"
+                    setOnClickListener {
+                        Difficulty.current = d
+                        prefs.edit().putString("difficulty", d.name).apply()
+                        Audio.play(Sfx.CLICK)
+                        paintChips()
+                    }
+                }
+                chips.add(chip)
+                diffRow.addView(chip, LinearLayout.LayoutParams(0, (38 * dp).toInt(), 1f).apply {
+                    marginStart = (4 * dp).toInt(); marginEnd = (4 * dp).toInt()
+                })
+            }
+            paintChips()
+            addView(diffRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() })
 
             val total = Levels.all.sumOf { stars(it.id) }
             val pair = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }

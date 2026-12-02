@@ -338,7 +338,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         val used = players.map { it.name }.toSet()
         val name = BOT_NAMES.firstOrNull { it !in used } ?: "Pup $id"
         return addPlayer(id, name, PALETTE[players.size % PALETTE.size], rng.nextInt(Characters.emoji.size),
-            Bot(rng.nextLong(), (level.skill + (rng.nextFloat() - 0.5f) * 0.3f).coerceIn(0.1f, 1f)))
+            Bot(rng.nextLong(), (level.botSkill + (rng.nextFloat() - 0.5f) * 0.3f).coerceIn(0.1f, 1f)))
     }
 
     /**
@@ -1106,7 +1106,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         for (b in balls) b.age += dt
         ballT -= dt
         if (ballT > 0f) return
-        ballT = Rules.BALL_EVERY
+        ballT = Difficulty.current.ballEvery
         if (balls.size >= Rules.BALL_MAX) return
         repeat(BALL_TRIES) {
             val x = rng.nextFloat() * worldSize
