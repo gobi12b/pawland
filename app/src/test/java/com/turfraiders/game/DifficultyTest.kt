@@ -31,12 +31,14 @@ class DifficultyTest {
         fun caughtPerMatch(d: Difficulty): Int {
             Difficulty.current = d
             var deaths = 0
-            for (seed in 1L..4L) {
-                val s = LocalSession(Levels.get(4), "me", 0)
-                val e = s.engine
-                val me = e.player(1)!!
+            for (seed in 1L..6L) {
+                val lv = Levels.get(4)
+                val e = Engine(lv, seed)
+                val me = e.addPlayer(1, "me", PALETTE[0], 0)
+                makeBots(e, lv.botCount, 20, 1, lv.botSkill, setOf(0))
+                e.fullCapture = true
+                e.start()
                 me.lives = 99
-                e.startDelay = 0f
                 var t = 0f
                 var h = 0f
                 while (t < 60f && !e.over) {

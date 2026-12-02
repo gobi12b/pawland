@@ -3,6 +3,8 @@ package com.turfraiders.game
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Matrix
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -636,7 +638,18 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             lastTick = 0
             goT = 0.6f
             Audio.play(Sfx.GO)
+            introducePower()
         }
+    }
+
+    /** The first time you play an area, a banner introduces the power-up it unlocks. */
+    private fun introducePower() {
+        if (session !is LocalSession) return
+        val k = level.introduces
+        if (k < 0 || prefs.getBoolean("introduced_${level.id}", false)) return
+        prefs.edit().putBoolean("introduced_${level.id}", true).apply()
+        if (k == Level.GOLDEN) powerBanner("New: 👑 Golden pet", "A rival wears a crown. Catch it for bonus land!")
+        else powerBanner("New: " + Pickups.title[k].removeSuffix("!"), Pickups.hint[k])
     }
 
     private fun updateTutorial(e: Engine, me: Player?, dt: Float) {
@@ -899,6 +912,30 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         c.save(); c.translate(0f, (if (tilt) 0.45f else 0.28f) * e.res); c.drawPath(tp, fill); c.restore()
         fill.color = base[id]
         c.drawPath(tp, fill)
+        // a soft, pet-themed pattern on the land (white at low alpha, so it tints with the colour)
+        val kind = e.player(id)?.char ?: return
+        patternPaint.shader = patternFor(kind, e.res)
+        c.drawPath(tp, patternPaint)
+    }
+
+    private val patternPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val patterns = arrayOfNulls<BitmapShader>(8)
+
+    /** One cached repeating tile per pet: two small motifs, staggered and tilted. */
+    private fun patternFor(kind: Int, res: Int): BitmapShader {
+        val k = kind.coerceIn(0, 7)
+        patterns[k]?.let { return it }
+        val px = 160
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val pnt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x30FFFFFF }
+        Motifs.draw(cv, k, px * 0.27f, px * 0.3f, px * 0.15f, -18f, pnt)
+        Motifs.draw(cv, k, px * 0.77f, px * 0.78f, px * 0.15f, 22f, pnt)
+        val sh = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        val sc = PATTERN_TILE_U * res / px
+        sh.setLocalMatrix(Matrix().apply { setScale(sc, sc) })
+        patterns[k] = sh
+        return sh
     }
 
     /**
@@ -2447,6 +2484,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     }
 
     companion object {
+        private const val PATTERN_TILE_U = 2.6f // world units per pattern tile
         private const val BANNER_TIME = 1.9f
         /** Badge ring colours per power-up type. */
         private val PICK_RING = intArrayOf(0xFFFF5A5F.toInt(), 0xFFF4A261.toInt(), 0xFF8FD3FF.toInt(), 0xFFFF85C0.toInt())

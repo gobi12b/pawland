@@ -546,7 +546,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         if (!frozen) runSpawner(dt)
         if (!frozen) runBalls(dt)
         if (!frozen) rollYarns(dt)
-        if (!frozen && fullCapture) runGolden(dt)
+        if (!frozen && fullCapture && level.golden) runGolden(dt)
 
         // Every rival gone for good (solo): the whole map is yours.
         if (fullCapture && !over && players.any { it.brain != null } && players.none { it.brain != null && !it.out }) {
@@ -1167,8 +1167,9 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
             if (!diskFree(x, y, BALL_CLEAR)) return@repeat
             if (players.any { it.alive && hypot(it.x - x, it.y - y) < BALL_AWAY }) return@repeat
             if (balls.any { hypot(it.x - x, it.y - y) < Rules.BALL_R * 2f }) return@repeat
-            val r = rng.nextFloat()
-            val type = when { r < 0.35f -> Pickups.BEACH; r < 0.6f -> Pickups.BONE; r < 0.8f -> Pickups.BUBBLE; else -> Pickups.YARN }
+            // only the kinds this area has unlocked; beach balls stay the most common
+            val kinds = level.pickups
+            val type = if (rng.nextFloat() < 0.35f || kinds.size == 1) Pickups.BEACH else kinds[1 + rng.nextInt(kinds.size - 1)]
             balls.add(Ball(x, y, 0f, type))
             return
         }
