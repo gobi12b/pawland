@@ -29,7 +29,8 @@ object Sfx {
     const val WHOOSH = 13      // close call
     const val BOOP = 14        // soft nose bump
     const val PET = 15         // PET + species: boing, meow, woof, yip, munch, oink, cheep, ribbit
-    const val COUNT = 23
+    const val POP = 23         // beach ball pops
+    const val COUNT = 24
 }
 
 /**
@@ -299,6 +300,11 @@ object Audio {
                 bell(d, 0.04f, midi(91f), 0.5f, 0.5f, 8f)
             }.toShorts(0.5f)
             Sfx.LEAVE_HOME -> Buf(0.25f).apply { bell(d, 0f, midi(67f), 0.25f, 1f, 18f) }.toShorts(0.22f)
+            Sfx.POP -> Buf(0.7f).apply {     // rubbery pop, then a bright happy sparkle
+                sweep(d, 0f, 260f, 90f, 0.12f, 1f)
+                noise(d, 0f, 0.08f, 0.5f, rng, 45f)
+                listOf(79f, 84f, 88f, 91f).forEachIndexed { k, m -> bell(d, 0.08f + k * 0.05f, midi(m), 0.4f, 0.7f, 9f) }
+            }.toShorts(0.6f)
             Sfx.PET -> Buf(0.5f).apply {     // bunny: boing
                 voice(d, 0f, 220f, 620f, 0.12f, 0.7f, 3, 0f); voice(d, 0.1f, 620f, 300f, 0.3f, 0.6f, 3, 18f)
             }.toShorts(0.45f)

@@ -17,6 +17,7 @@ object FxType {
     const val KO = 2
     const val BUMP = 3   // gentle nose-to-nose bounce on easy areas
     const val SURROUND = 4 // who = the surrounded pet, value = the one who looped around them
+    const val BALL = 5     // who = the pet that popped a beach ball, value = cells claimed
 }
 
 object Rules {
@@ -42,6 +43,10 @@ object Rules {
     const val HUNT_GRACE = 3f         // bots leave a fresh human alone this long
     const val BOOST = 1.1f            // full-deflection joystick speed
     const val SPAWN_R = 2.6f
+    const val BALL_R = 3.2f           // a popped beach ball claims this circle (units)
+    const val BALL_TOUCH = 0.9f       // touching distance to pop it
+    const val BALL_EVERY = 9f         // seconds between new balls
+    const val BALL_MAX = 2            // at most this many on the map
     const val TRAIL_R = 0.4f
     const val HEAD_R = 0.5f
     const val MAX_PLAYER_ID = 127
@@ -146,6 +151,9 @@ class Player(val id: Int, var name: String, var color: Int, var char: Int) {
 
 class Blast(val x: Float, val y: Float, var age: Float, val radius: Float)
 class Feed(val text: String, val color: Int, var age: Float, val victim: Int = 0)
+/** A beach ball bobbing in unclaimed land: pop it to claim the circle around it. */
+class Ball(val x: Float, val y: Float, var age: Float = 0f)
+
 class Fx(val seq: Int, val type: Int, val x: Float, val y: Float, val who: Int, val value: Int, var age: Float)
 
 fun wrapAngle(a: Float): Float {
@@ -197,6 +205,8 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
     val blasts = ArrayList<Blast>()
     val feed = ArrayList<Feed>()
     val fx = ArrayList<Fx>()
+    val balls = ArrayList<Ball>()
+    private var ballT = 4f
     var fxSeq = 0
 
     var trackDirty = false
@@ -494,6 +504,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         headOn()
         updateStats()
         if (!frozen) runSpawner(dt)
+        if (!frozen) runBalls(dt)
 
         // Every rival gone for good (solo): the whole map is yours.
         if (fullCapture && !over && players.any { it.brain != null } && players.none { it.brain != null && !it.out }) {
@@ -715,6 +726,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
                 }
             }
         }
+        popBalls(p)
         if (owner[c].toInt() == p.id) {
             if (!p.trailCells.isEmpty()) capture(p)
             p.trailing = false
@@ -1087,6 +1099,56 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         return true
     }
 
+    // ------------------------------------------------------------------ beach balls
+
+    /** Every [Rules.BALL_EVERY] s a beach ball appears in open (unclaimed) land, up to [Rules.BALL_MAX]. */
+    private fun runBalls(dt: Float) {
+        for (b in balls) b.age += dt
+        ballT -= dt
+        if (ballT > 0f) return
+        ballT = Rules.BALL_EVERY
+        if (balls.size >= Rules.BALL_MAX) return
+        repeat(BALL_TRIES) {
+            val x = rng.nextFloat() * worldSize
+            val y = rng.nextFloat() * worldSize
+            if (!diskFree(x, y, BALL_CLEAR)) return@repeat
+            if (players.any { it.alive && hypot(it.x - x, it.y - y) < BALL_AWAY }) return@repeat
+            if (balls.any { hypot(it.x - x, it.y - y) < Rules.BALL_R * 2f }) return@repeat
+            balls.add(Ball(x, y))
+            return
+        }
+    }
+
+    /** [p] touched a ball: it pops and the circle around it becomes [p]'s land. */
+    private fun popBalls(p: Player) {
+        if (balls.isEmpty()) return
+        val it = balls.iterator()
+        while (it.hasNext()) {
+            val b = it.next()
+            if (hypot(b.x - p.x, b.y - p.y) > Rules.BALL_TOUCH) continue
+            it.remove()
+            claimCircle(p, b.x, b.y)
+        }
+    }
+
+    private fun claimCircle(p: Player, cx: Float, cy: Float) {
+        val before = counts[p.id]
+        val r = Rules.BALL_R * res
+        val gx = (cx * res).toInt()
+        val gy = (cy * res).toInt()
+        val ri = ceil(r).toInt()
+        for (dy in -ri..ri) for (dx in -ri..ri) {
+            if (dx * dx + dy * dy > r * r) continue
+            val x = gx + dx
+            val y = gy + dy
+            if (x < 0 || y < 0 || x >= gw || y >= gh) continue
+            val i = y * gw + x
+            if (mask[i]) setOwner(i, p.id)
+        }
+        addFx(FxType.BALL, cx, cy, p.id, counts[p.id] - before)
+        checkWipes(p)
+    }
+
     private fun ageEffects(dt: Float) {
         blasts.removeAll { it.age += dt; it.age > 0.7f }
         feed.removeAll { it.age += dt; it.age > FEED_LIFE }
@@ -1095,6 +1157,9 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
 
     companion object {
         const val FEED_LIFE = 3f
+        private const val BALL_TRIES = 40
+        private const val BALL_CLEAR = 1.6f // open ground needed around a new ball
+        private const val BALL_AWAY = 5f    // never drop a ball right next to a pet
         /** Owning this share of the land counts as the whole map (the rest is swept up). */
         const val COMPLETE = 0.99f
     }
