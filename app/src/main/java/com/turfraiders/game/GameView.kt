@@ -595,6 +595,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         drawBlasts(c, e)
         drawGroundMarks(c, e, me)
         drawPlayers(c, e, me)
+        drawCaught(c, dt)
         updateParticles(dt)
         drawParticles(c)
         drawNames(c, e, me)
@@ -1136,6 +1137,42 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     /** Feet of a pet sit a little below its position in the flat view, right on it in 3D. */
     private fun footOffset(k: Float) = if (tilt) 0f else 0.4f * u * k
 
+    /** A caught pet's last moment: dizzy, tips over and shrinks away under circling stars (~0.9 s). */
+    private class CaughtAnim(val kind: Int, val color: Int, val x: Float, val y: Float, val face: Float, var t: Float = 0f)
+    private val caughtAnims = ArrayList<CaughtAnim>()
+
+    private fun drawCaught(c: Canvas, dt: Float) {
+        val it = caughtAnims.iterator()
+        while (it.hasNext()) {
+            val a = it.next()
+            a.t += dt
+            if (a.t > 0.9f) { it.remove(); continue }
+            if (!onScreen(a.x, a.y)) continue
+            project(a.x, a.y)
+            val k = a.t / 0.9f
+            val calm = Comfort.reduce
+            val s = 0.9f * u * pK * (1f - 0.6f * k * k)                    // shrinks away
+            val tip = (if (calm) 40f else 85f) * min(1f, k * 1.6f)           // tips over
+            val foot = pY + (if (tilt) 0f else 0.4f * u * pK) + k * k * s * 0.3f
+            c.saveLayerAlpha(null, ((1f - k * k) * 255).toInt())
+            c.save()
+            c.rotate(if (cos(a.face) >= 0f) -tip else tip, pX, foot)
+            pets.draw(c, a.kind, pX, foot, s, a.color, cos(a.face), 0.6f, 0f, 0f, clock, Species.MOOD_DIZZY, shadow = false)
+            c.restore()
+            // three little stars circling above (≤1.5 rev/s)
+            for (i in 0 until 3) {
+                val ang = clock * (if (calm) 3f else 9f) + i * 2.094f
+                val sx = pX + cos(ang) * s * 0.55f
+                val sy = foot - s * 1.45f + sin(ang) * s * 0.15f
+                text.textAlign = Paint.Align.CENTER
+                text.textSize = s * 0.32f
+                text.color = 0xFFFFD166.toInt()
+                c.drawText("★", sx, sy, text)
+            }
+            c.restore()
+        }
+    }
+
     private fun drawPlayers(c: Canvas, e: Engine, me: Player?) {
         // far pets first so nearer ones overlap them
         drawOrder.clear()
@@ -1469,6 +1506,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 }
                 FxType.KO -> {
                     terr[f.who]?.let { fadeTerr[f.who] = Path(it); fadeT[f.who] = 0f }
+                    e.player(f.who)?.let { v -> if (near || f.who == myId) caughtAnims.add(CaughtAnim(v.char, v.color, f.x, f.y, faceA[v.id])) }
                     if (near || f.who == myId) {
                         burst(f.x, f.y, 26, col, 6f, 0.3f, 1.1f)
                     }

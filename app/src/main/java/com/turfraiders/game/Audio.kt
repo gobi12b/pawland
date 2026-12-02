@@ -215,6 +215,18 @@ object Audio {
         }
     }
 
+    /** A soft, round kick drum. */
+    private fun kick(b: FloatArray, start: Float) {
+        val s0 = (start * RATE).toInt()
+        val len = (0.16f * RATE).toInt()
+        var ph = 0f
+        for (k in 0 until len) {
+            val t = k.toFloat() / RATE
+            ph += TAU * (110f * exp(-t * 18f) + 45f) / RATE
+            b[(s0 + k) % b.size] += sin(ph) * exp(-t * 22f) * 0.35f
+        }
+    }
+
     private fun sweep(b: FloatArray, start: Float, f0: Float, f1: Float, dur: Float, vol: Float) {
         val s0 = (start * RATE).toInt()
         val len = (dur * RATE).toInt()
@@ -335,15 +347,16 @@ object Audio {
     private val V = 7 to true
     private val vi = 9 to false
 
+    // upbeat tempos: bouncy, playful, never sleepy
     private fun song(track: Int): Song = when (track) {
-        0 -> Song(60, 78f, listOf(I, vi, IV, V), false)          // menu: C
-        1 -> Song(65, 92f, listOf(I, V, vi, IV), true)           // backyard: F
-        2 -> Song(67, 86f, listOf(I, iii, IV, V), true)          // garden patch: G
-        3 -> Song(60, 72f, listOf(vi, IV, I, V), false)          // duck pond: Am
-        4 -> Song(62, 96f, listOf(I, vi, ii, V), true)           // cat café: D
-        5 -> Song(64, 84f, listOf(IV, V, iii, vi), true)         // dog park: E
-        6 -> Song(58, 90f, listOf(I, IV, vi, V), true)           // sandy beach: Bb
-        else -> Song(60, 100f, listOf(vi, IV, I, V), true)       // pet palace
+        0 -> Song(60, 112f, listOf(I, vi, IV, V), true)          // menu: C
+        1 -> Song(65, 120f, listOf(I, V, vi, IV), true)          // backyard: F
+        2 -> Song(67, 116f, listOf(I, iii, IV, V), true)         // garden patch: G
+        3 -> Song(60, 108f, listOf(vi, IV, I, V), true)          // duck pond: Am
+        4 -> Song(62, 124f, listOf(I, vi, ii, V), true)          // cat café: D
+        5 -> Song(64, 118f, listOf(IV, V, iii, vi), true)        // dog park: E
+        6 -> Song(58, 122f, listOf(I, IV, vi, V), true)          // sandy beach: Bb
+        else -> Song(60, 128f, listOf(vi, IV, I, V), true)       // pet palace
     }
 
     private fun renderMusic(track: Int): ShortArray {
@@ -368,11 +381,18 @@ object Audio {
             val chordRoot = s.root + deg
             val triad = if (major) intArrayOf(0, 4, 7) else intArrayOf(0, 3, 7)
             val t0 = barIdx * bar
-            // pad
-            for (iv in triad) pad(b.d, t0, midi((chordRoot + iv - 12).toFloat()), bar, 0.08f)
-            // bass
-            bell(b.d, t0, midi((chordRoot - 24).toFloat()), bar * 0.5f, 0.28f, 2.2f, wrap = true)
-            bell(b.d, t0 + bar / 2, midi((chordRoot - 24 + 7).toFloat()), bar * 0.5f, 0.2f, 2.2f, wrap = true)
+            // a light pad underneath
+            for (iv in triad) pad(b.d, t0, midi((chordRoot + iv - 12).toFloat()), bar, 0.04f)
+            // bouncy bass: root / octave on the eighths
+            for (k in 0 until 8) {
+                val note = chordRoot - 24 + (if (k % 2 == 0) 0 else 12) + (if (k == 6) 7 else 0)
+                bell(b.d, t0 + k * beat / 2, midi(note.toFloat()), beat * 0.45f, if (k % 2 == 0) 0.26f else 0.16f, 6f, wrap = true)
+            }
+            // drums: kick on every beat, a clap on 2 and 4
+            for (q in 0 until 4) {
+                kick(b.d, t0 + q * beat)
+                if (q % 2 == 1) noise(b.d, t0 + q * beat, 0.12f, 0.16f, rng, 28f, wrap = true)
+            }
             // arpeggio (eighth notes)
             val arp = intArrayOf(0, 1, 2, 1, 2, 3, 2, 1)
             for (k in 0 until 8) {
@@ -380,12 +400,16 @@ object Audio {
                 val semis = if (noteIdx == 3) 12 else triad[noteIdx]
                 bell(b.d, t0 + k * beat / 2, midi((chordRoot + semis).toFloat()), beat * 1.5f, 0.07f, 5f, wrap = true)
             }
-            // melody (quarter notes) one octave up
+            // melody one octave up, with a quick pickup note now and then for bounce
             if (barIdx >= 2) {
                 for (q in 0 until 4) {
                     val m = melody[(barIdx % 8) * 4 + q]
                     if (m < 0) continue
-                    bell(b.d, t0 + q * beat, midi((s.root + 12 + pent[m]).toFloat()), beat * 2f, 0.13f, 3f, wrap = true)
+                    bell(b.d, t0 + q * beat, midi((s.root + 12 + pent[m]).toFloat()), beat * 1.2f, 0.14f, 4.5f, wrap = true)
+                    if ((barIdx + q) % 3 == 0) {
+                        val up = pent[(m + 1).coerceAtMost(pent.size - 1)]
+                        bell(b.d, t0 + q * beat + beat / 2, midi((s.root + 12 + up).toFloat()), beat * 0.6f, 0.09f, 6f, wrap = true)
+                    }
                 }
             }
             if (s.shaker) for (k in 0 until 8) {
