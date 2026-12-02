@@ -1806,7 +1806,13 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         bounceT = 0f
         bounceX = f.x; bounceY = f.y
         // calm by default: the land wipe, a rising chime and a tick; words only for a rare big claim
-        if (pct >= 8f) texts.add(FloatText(f.x, f.y - 0.5f, "Big claim!", 0xFFFFFFFF.toInt(), 18f))
+        // juicy pet words for bigger claims: your pet's own word, bigger and golder as the claim grows
+        val char = e.player(session.myId)?.char ?: 0
+        when {
+            pct >= 10f -> texts.add(FloatText(f.x, f.y - 0.5f, CLAIM_HUGE[rnd.nextInt(CLAIM_HUGE.size)], 0xFFFFD166.toInt(), 26f))
+            pct >= 6f -> texts.add(FloatText(f.x, f.y - 0.5f, CLAIM_PET[char.coerceIn(0, 7)], 0xFFFFD166.toInt(), 22f))
+            pct >= 3f -> texts.add(FloatText(f.x, f.y - 0.5f, CLAIM_NICE[rnd.nextInt(CLAIM_NICE.size)], 0xFFFFFFFF.toInt(), 18f))
+        }
         if (pct >= 5f) e.player(session.myId)?.let { Audio.play(Sfx.PET + it.char, 0.5f) } // your pet cheers
         if (clock - nearMissT < 3f) { nearMissT = -99f; Audio.play(Sfx.WHOOSH, 0.6f) }
         burst(f.x, f.y, (6 + f.value / 60).coerceAtMost(14), col, 4f, 0.24f)
@@ -2484,6 +2490,13 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     companion object {
         private const val PATTERN_TILE_U = 2.6f // world units per pattern tile
+        /** Claim callouts: a few cute words for 3%+, your pet's own word for 6%+, big shouts for 10%+. */
+        private val CLAIM_NICE = arrayOf("Pawsome!", "Treat time!", "Good pet!", "Yummy!", "Snack attack!", "Wiggle wiggle!")
+        private val CLAIM_PET = arrayOf(
+            "Hop-tastic! 🥕", "Purr-fect! 🐟", "Ruff ruff! 🦴", "Fox-tastic! 🍃",
+            "Bam-boo-tiful! 🎋", "Oink-credible! 🌸", "Egg-cellent! 🐣", "Ribbit-ing! 🪷",
+        )
+        private val CLAIM_HUGE = arrayOf("MEGA ZOOMIES! 🐾", "Top dog! 👑", "The cat's meow! ✨", "Fur-nomenal! 🎉", "Best pet ever! 💖")
         private const val BANNER_TIME = 1.9f
         /** Badge ring colours per power-up type. */
         private val PICK_RING = intArrayOf(0xFFFF5A5F.toInt(), 0xFFF4A261.toInt(), 0xFF8FD3FF.toInt(), 0xFFFF85C0.toInt())
