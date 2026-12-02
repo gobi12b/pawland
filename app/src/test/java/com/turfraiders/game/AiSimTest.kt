@@ -25,7 +25,9 @@ class AiSimTest {
     @Test
     fun sharpBotCutsAStraightLineTrail() {
         val lv = Level(6, "Box", "", "", size = 40, bots = 0, par = 60f, skill = 0.9f,
-            skyTop = 0, skyBottom = 0, ground = 0, groundDeco = 0, cliff = 0, deco = listOf("x")) { u, v -> kotlin.math.abs(u) < 0.85f && kotlin.math.abs(v) < 0.85f }
+            skyTop = 0, skyBottom = 0, ground = 0, groundDeco = 0, cliff = 0, deco = listOf("x")) { u, v ->
+        kotlin.math.abs(u) < 0.85f && kotlin.math.abs(v) < 0.85f
+    }
         var caught = 0
         for (seed in 1L..5L) {
             val e = Engine(lv, seed)
@@ -104,12 +106,21 @@ class AiSimTest {
             minutes += t / 60f
         }
         val s = Bot.Stats
-        println("AISIM player-style: player caught/min=%.2f  hunts-on-player/min=%.2f  shadows-on-player/min=%.2f  bots caught by player/min=%.2f  avg bot excursion=%.2fs  avg bot trail=%.1fu"
-            .format(playerDeaths / minutes, s.huntsOnHuman / minutes, s.shadowsOnHuman / minutes, playerKills / minutes, s.excursionTime / maxOf(1, s.excursions), s.trailCells.toFloat() / maxOf(1, s.excursions) / (Rules.TRAIL_R * 2 * Rules.RES * Rules.RES)))
+        println(
+            ("AISIM player-style: player caught/min=%.2f  hunts-on-player/min=%.2f  shadows-on-player/min=%.2f  " +
+                "bots caught by player/min=%.2f  avg bot excursion=%.2fs  avg bot trail=%.1fu")
+                .format(
+                    playerDeaths / minutes, s.huntsOnHuman / minutes, s.shadowsOnHuman / minutes, playerKills / minutes,
+                    s.excursionTime / maxOf(1, s.excursions),
+                    s.trailCells.toFloat() / maxOf(1, s.excursions) / (Rules.TRAIL_R * 2 * Rules.RES * Rules.RES),
+                ),
+        )
     }
 
     private fun box(id: Int) = Level(id, "Box", "", "", size = 40, bots = 0, par = 60f, skill = 0.7f,
-        skyTop = 0, skyBottom = 0, ground = 0, groundDeco = 0, cliff = 0, deco = listOf("x")) { u, v -> kotlin.math.abs(u) < 0.85f && kotlin.math.abs(v) < 0.85f }
+        skyTop = 0, skyBottom = 0, ground = 0, groundDeco = 0, cliff = 0, deco = listOf("x")) { u, v ->
+        kotlin.math.abs(u) < 0.85f && kotlin.math.abs(v) < 0.85f
+    }
 
     @Test
     fun botRaidsAreBigEnoughToCatch() {
@@ -122,7 +133,10 @@ class AiSimTest {
             e.botCap = 1
             val hx = bot.x; val hy = bot.y
             var t = 0f
-            while (t < 20f) { e.update(1f / 60f); t += 1f / 60f; if (bot.trailing) far = maxOf(far, Math.hypot((bot.x - hx).toDouble(), (bot.y - hy).toDouble()).toFloat()) }
+            while (t < 20f) {
+                e.update(1f / 60f); t += 1f / 60f
+                if (bot.trailing) far = maxOf(far, Math.hypot((bot.x - hx).toDouble(), (bot.y - hy).toDouble()).toFloat())
+            }
         }
         val s = Bot.Stats
         val trailU = s.trailCells.toFloat() / maxOf(1, s.excursions) / (Rules.TRAIL_R * 2 * Rules.RES * Rules.RES)
@@ -148,7 +162,11 @@ class AiSimTest {
         }
         fun line(p: Player, x0: Float, x1: Float, y: Float) {
             var x = x0
-            while (x <= x1) { val i = e.cellAt(x, y); if (e.trail[i].toInt() == 0 && e.owner[i].toInt() != p.id) { e.setTrail(i, p.id); p.trailCells.add(i) }; x += 0.25f }
+            while (x <= x1) {
+                val i = e.cellAt(x, y)
+                if (e.trail[i].toInt() == 0 && e.owner[i].toInt() != p.id) { e.setTrail(i, p.id); p.trailCells.add(i) }
+                x += 0.25f
+            }
             p.x = x1; p.y = y; p.trailing = true; p.angle = 0f
         }
         yard(bot, 20f, 20f); yard(me, 6f, 32f); yard(other, 34f, 32f)

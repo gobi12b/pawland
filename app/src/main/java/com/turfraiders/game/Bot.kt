@@ -72,8 +72,12 @@ class Bot(seed: Long, private val skill: Float) {
         val c = e.cellAt(p.x, p.y)
         val home = c >= 0 && e.owner[c].toInt() == p.id
         // tuning stats: how long and how far raids go
-        if (!home) { if (wasHome) outSince = e.time; peakTrail = max(peakTrail, p.trailCells.size) }
-        else if (!wasHome) { Stats.excursions++; Stats.excursionTime += e.time - outSince; Stats.trailCells += peakTrail; peakTrail = 0 }
+        if (!home) {
+            if (wasHome) outSince = e.time
+            peakTrail = max(peakTrail, p.trailCells.size)
+        } else if (!wasHome) {
+            Stats.excursions++; Stats.excursionTime += e.time - outSince; Stats.trailCells += peakTrail; peakTrail = 0
+        }
         wasHome = home
         val speed = Rules.SPEED * e.level.botSpeed
         val hd = if (home) 0f else nearestHome(e, p)
@@ -112,8 +116,9 @@ class Bot(seed: Long, private val skill: Float) {
         if (want == SHADOW && mode != SHADOW && pending != SHADOW && e.player(preyId)?.human == true) Stats.shadowsOnHuman++
         if (want != mode) {
             // fleeing waits out the reaction delay too (plus a beat): a player gets a real chance
-            if (mode == HOME && want == OUT) { mode = want; pending = NONE }
-            else if (pending != want) { pending = want; pendingT = reaction + (if (want == RETURN) 0.25f else 0f) }
+            if (mode == HOME && want == OUT) { mode = want; pending = NONE } else if (pending != want) {
+                pending = want; pendingT = reaction + (if (want == RETURN) 0.25f else 0f)
+            }
             else if (pendingT <= 0f) { mode = want; pending = NONE; if (want == ENCIRCLE) startRing(p) }
         } else pending = NONE
         if ((mode == HUNT || mode == COUNTER) && best != null) { aimX = best.third.first; aimY = best.third.second; preyId = best.first.id }
@@ -222,7 +227,10 @@ class Bot(seed: Long, private val skill: Float) {
         // at most two bots on the player at once; the rest keep expanding
         if (q.human) {
             var on = 0
-            for (o in e.players) { val b = o.brain; if (o !== p && b != null && b.preyId == q.id && (b.mode == HUNT || b.mode == COUNTER || b.mode == SHADOW)) on++ }
+            for (o in e.players) {
+                val b = o.brain
+                if (o !== p && b != null && b.preyId == q.id && (b.mode == HUNT || b.mode == COUNTER || b.mode == SHADOW)) on++
+            }
             if (on >= 2) return false
         }
         if (!q.human) return true
@@ -264,7 +272,9 @@ class Bot(seed: Long, private val skill: Float) {
                 val fy = q.y + sin(q.angle) * qSpeed * tq
                 if (!e.insideMap(fx, fy)) break
                 val t = hypot(fx - p.x, fy - p.y) / speed
-                if (t > tq + 0.1f && t + (if (q.human) margin() * 0.25f else margin()) < qHomeT && (best == null || t - pref < best.second)) best = Triple(q, t - pref, fx to fy)
+                if (t > tq + 0.1f && t + (if (q.human) margin() * 0.25f else margin()) < qHomeT && (best == null || t - pref < best.second)) {
+                    best = Triple(q, t - pref, fx to fy)
+                }
             }
             // their way home: they'll lay trail along it, so be where it will be just after they pass
             if (headSeen && q.human && qHomeT < 50f) for (step in 1..5) {
