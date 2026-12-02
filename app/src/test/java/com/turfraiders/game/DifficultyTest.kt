@@ -35,7 +35,7 @@ class DifficultyTest {
                 val lv = Levels.get(4)
                 val e = Engine(lv, seed)
                 val me = e.addPlayer(1, "me", PALETTE[0], 0)
-                makeBots(e, lv.botCount, 20, 1, lv.botSkill, setOf(0))
+                makeBots(e, lv.botCount, 20, lv.botSkill, setOf(0))
                 e.fullCapture = true
                 e.start()
                 me.lives = 99

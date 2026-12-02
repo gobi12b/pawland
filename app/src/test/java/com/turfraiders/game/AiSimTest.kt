@@ -11,7 +11,7 @@ class AiSimTest {
         var minutes = 0f
         for (lv in Levels.all) for (seed in 1L..3L) {
             val e = Engine(lv, seed * 101 + lv.id)
-            makeBots(e, lv.bots + 1, 20, 0, lv.skill)
+            makeBots(e, lv.bots + 1, 20, lv.skill)
             e.start()
             var t = 0f
             while (!e.over && t < 120f) { e.update(1f / 60f); t += 1f / 60f }
@@ -24,10 +24,12 @@ class AiSimTest {
 
     @Test
     fun sharpBotCutsAStraightLineTrail() {
-        val lv = Level(6, "Box", "", "", size = 40, bots = 0, par = 60f, skill = 0.9f,
-            skyTop = 0, skyBottom = 0, ground = 0, groundDeco = 0, cliff = 0, deco = listOf("x")) { u, v ->
-        kotlin.math.abs(u) < 0.85f && kotlin.math.abs(v) < 0.85f
-    }
+        val lv = Level(
+            6, "Box", "", "", size = 40, bots = 0, par = 60f, skill = 0.9f,
+            skyTop = 0, skyBottom = 0, ground = 0, groundDeco = 0, cliff = 0, deco = listOf("x"),
+        ) { u, v ->
+            kotlin.math.abs(u) < 0.85f && kotlin.math.abs(v) < 0.85f
+        }
         var caught = 0
         for (seed in 1L..5L) {
             val e = Engine(lv, seed)
@@ -72,7 +74,7 @@ class AiSimTest {
             val e = Engine(lv, seed * 7 + id)
             val me = e.addPlayer(1, "You", PALETTE[0], 0)
             me.lives = 99
-            makeBots(e, lv.bots, 20, 1, lv.skill)
+            makeBots(e, lv.bots, 20, lv.skill)
             e.start()
             me.started = true
             var t = 0f

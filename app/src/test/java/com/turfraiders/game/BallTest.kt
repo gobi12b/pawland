@@ -57,7 +57,7 @@ class BallTest {
         for (id in 0..6) {
             val e = Engine(Levels.get(id), 9L + id)
             e.addPlayer(1, "me", PALETTE[0], 0)
-            makeBots(e, 2, 20, 1, 0.5f)
+            makeBots(e, 2, 20, 0.5f)
             e.fullCapture = true
             e.start()
             e.players[0].started = true

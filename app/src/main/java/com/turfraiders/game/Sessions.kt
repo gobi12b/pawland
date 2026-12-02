@@ -18,7 +18,7 @@ abstract class GameSession {
     fun me(): Player? = engine.player(myId)
 }
 
-fun makeBots(e: Engine, count: Int, firstId: Int, colorStart: Int, skill: Float, avoidChars: Set<Int> = emptySet()) {
+fun makeBots(e: Engine, count: Int, firstId: Int, skill: Float, avoidChars: Set<Int> = emptySet()) {
     val names = BOT_NAMES.shuffled(e.rng)
     val chars = Characters.emoji.indices.filter { it !in avoidChars }.shuffled(e.rng)
     for (k in 0 until count) {
@@ -38,7 +38,7 @@ class LocalSession(val level: Level, name: String, char: Int) : GameSession() {
 
     init {
         engine.addPlayer(1, name, petColor(char, emptyList()), char).lives = level.lives
-        makeBots(engine, level.botCount, 20, 1, level.botSkill, setOf(char))
+        makeBots(engine, level.botCount, 20, level.botSkill, setOf(char))
         engine.fullCapture = true
         engine.timed = false
         engine.waitForStart = true
@@ -101,7 +101,7 @@ class HostSession(override val engine: Engine, private val host: LanHost) : Game
             val e = Engine(level)
             e.addPlayer(1, myName, petColor(myChar, emptyList()), myChar)
             for (c in remotes) e.addPlayer(c.id, c.name, petColor(c.char, e.players.map { it.color }), c.char)
-            makeBots(e, bots, 20, remotes.size + 1, level.botSkill, (remotes.map { it.char } + myChar).toSet())
+            makeBots(e, bots, 20, level.botSkill, (remotes.map { it.char } + myChar).toSet())
             e.trackDirty = true
             e.start()
             e.startDelay = Rules.COUNTDOWN
