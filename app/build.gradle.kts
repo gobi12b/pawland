@@ -64,6 +64,8 @@ android {
         release {
             // Shrink, optimize and strip unused code/resources for a tiny APK.
             isMinifyEnabled = true
+            // keep the APK free of build-machine details (no VCS revision file)
+            vcsInfo.include = false
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Real key when the signing secrets are present, else the debug key
