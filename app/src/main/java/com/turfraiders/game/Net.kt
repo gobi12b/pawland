@@ -32,7 +32,7 @@ object Msg {
 
     const val PORT = 47777
     const val SERVICE_TYPE = "_pawland._tcp."
-    const val PROTOCOL_VERSION = 7
+    const val PROTOCOL_VERSION = 8
 
     fun frame(type: Int, body: (DataOutputStream) -> Unit = {}): ByteArray {
         val payload = ByteArrayOutputStream(256)
@@ -106,6 +106,8 @@ object Wire {
         for (f in e.feed) { o.writeUTF(f.text); o.writeInt(f.color); o.writeFloat(f.age); o.writeByte(f.victim) }
         o.writeByte(e.fx.size)
         for (f in e.fx) { o.writeInt(f.seq); o.writeByte(f.type); o.writeFloat(f.x); o.writeFloat(f.y); o.writeByte(f.who); o.writeInt(f.value); o.writeFloat(f.age) }
+        o.writeByte(e.balls.size)
+        for (b in e.balls) { o.writeFloat(b.x); o.writeFloat(b.y); o.writeFloat(b.age) }
     }
 
     fun read(e: Engine, i: DataInputStream) {
@@ -170,6 +172,8 @@ object Wire {
             e.fx.add(Fx(i.readInt(), i.readUnsignedByte(), i.readFloat(), i.readFloat(), i.readUnsignedByte(), i.readInt(), i.readFloat()))
         }
         e.fxSeq = e.fx.lastOrNull()?.seq ?: e.fxSeq
+        e.balls.clear()
+        repeat(i.readUnsignedByte()) { e.balls.add(Ball(i.readFloat(), i.readFloat(), i.readFloat())) }
     }
 }
 

@@ -600,6 +600,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         drawTutorialWorld(c)
         drawBlasts(c, e)
         drawGroundMarks(c, e, me)
+        drawBalls(c, e)
         drawPlayers(c, e, me)
         drawCaught(c, realDt) // real time: not slowed by slow-mo nor frozen by cards
         updateParticles(dt)
@@ -1127,6 +1128,45 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         c.restore()
     }
 
+    private val ballDash = DashPathEffect(floatArrayOf(0.45f, 0.35f), 0f)
+
+    /** Beach balls: a soft dashed ring on the ground shows what popping it claims; the ball bobs above. */
+    private fun drawBalls(c: Canvas, e: Engine) {
+        if (e.balls.isEmpty()) return
+        worldTransform(c)
+        dashed.color = 0x66FFFFFF
+        dashed.strokeWidth = 0.09f
+        dashed.pathEffect = ballDash
+        for (b in e.balls) if (onScreen(b.x, b.y, Rules.BALL_R)) c.drawCircle(b.x, b.y, Rules.BALL_R * min(1f, b.age / 0.4f), dashed)
+        dashed.pathEffect = null
+        c.restore()
+        for (b in e.balls) {
+            if (!onScreen(b.x, b.y)) continue
+            project(b.x, b.y)
+            val grow = min(1f, b.age / 0.4f).let { 1f + 1.7f * (it - 1f) * (it - 1f) * (it - 1f) + 0.7f * (it - 1f) * (it - 1f) }
+            val r = 0.55f * u * pK * grow
+            val bob = sin(clock * 3.5f + b.x) * r * (if (Comfort.reduce) 0.05f else 0.15f)
+            fill.color = 0x33000000
+            tmp.set(pX - r * 0.9f, pY - r * 0.22f, pX + r * 0.9f, pY + r * 0.22f)
+            c.drawOval(tmp, fill)
+            val cx = pX
+            val cy = pY - r * 1.15f - bob
+            tmp.set(cx - r, cy - r, cx + r, cy + r)
+            val spin = if (Comfort.reduce) 0f else clock * 50f
+            for (k in 0 until 6) {
+                fill.color = BALL_COLORS[k]
+                c.drawArc(tmp, spin + k * 60f, 60f, true, fill)
+            }
+            fill.color = Color.WHITE
+            c.drawCircle(cx, cy, r * 0.18f, fill)
+            fill.color = 0x66FFFFFF
+            c.drawCircle(cx - r * 0.35f, cy - r * 0.38f, r * 0.22f, fill)
+            stroke.color = 0xFF2E3440.toInt()
+            stroke.strokeWidth = r * 0.07f
+            c.drawCircle(cx, cy, r, stroke)
+        }
+    }
+
     private val drawOrder = ArrayList<Player>()
 
     private val pets = PetPainter()
@@ -1510,6 +1550,23 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                     capT[f.who] = clock
                     if (f.who == myId) onMyCapture(e, f, col)
                     else if (near) burst(f.x, f.y, 10, col, 4f, 0.22f)
+                }
+                FxType.BALL -> {
+                    // the ball bursts: confetti + the claimed circle wipes in from the ball
+                    terr[f.who]?.let { oldTerr[f.who] = Path(it) }
+                    revT[f.who] = 0f
+                    revX[f.who] = f.x; revY[f.who] = f.y
+                    revR[f.who] = Rules.BALL_R + 0.5f
+                    capT[f.who] = clock
+                    if (near || f.who == myId) {
+                        Audio.play(Sfx.POP, if (f.who == myId) 1f else 0.6f)
+                        for (k in 0 until 6) burst(f.x, f.y - 0.6f, 6, BALL_COLORS[k], 6f, 0.28f, 1.1f)
+                        ring(f.x, f.y, 18, 0xFFFFFFFF.toInt(), 6f)
+                    }
+                    if (f.who == myId) {
+                        texts.add(FloatText(f.x, f.y - 1.2f, "Pop!", 0xFFFFD166.toInt(), 20f))
+                        haptic(confirmHaptic)
+                    }
                 }
                 FxType.SURROUND -> {
                     // one short callout; the KO that follows brings the catch sound and the land wipe
@@ -2244,6 +2301,11 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     }
 
     companion object {
+        /** Beach-ball panels: red, white, blue, yellow, white, green. */
+        private val BALL_COLORS = intArrayOf(
+            0xFFFF5A5F.toInt(), 0xFFFFFFFF.toInt(), 0xFF3D8BFF.toInt(),
+            0xFFFFD166.toInt(), 0xFFFFFFFF.toInt(), 0xFF2EC4B6.toInt(),
+        )
         private const val TICK = Rules.COUNTDOWN / 3f
         private const val REVEAL = 0.3f
         private const val CAUGHT_ANIM = 1.2f        // length of the caught animation (s)
