@@ -177,6 +177,24 @@ required check; alerts show in Security → Code scanning and on PRs.
   `validate`, `static-analysis`, `lint`, `test`, `build`.
 * Admins are not forced (owner can still bypass in an emergency).
 
+## Troubleshooting
+
+* **A push/merge to `main` didn't start a run, or the release step failed with
+  `HTTP 403: Resource not accessible by integration`.** Pushes to `main` *do* trigger
+  the workflow; the misses seen on 2026-12-02 coincided with a GitHub incident
+  ("Incident with Webhooks and Actions", from 16:26 UTC: delayed/dropped webhooks and
+  workflow triggers, `pull_request` runs not created). Check
+  <https://www.githubstatus.com>, then start the run manually — on `main` this also
+  publishes the rolling release:
+  ```
+  gh workflow run CI --ref main
+  ```
+  Release publishing is idempotent and retried, so re-running a failed `release` job
+  is always safe (`gh run rerun <id> --failed`).
+* **A PR shows no `pull_request` run** – a PR with merge conflicts gets no
+  `pull_request` runs; resolve the conflict (merge `main`). The `push` run of the same
+  head commit reports the same check names, which also satisfy branch protection.
+
 ## Maintaining baselines
 
 * Android Lint: fix the issue, or (deliberately) `./gradlew updateLintBaseline`.
