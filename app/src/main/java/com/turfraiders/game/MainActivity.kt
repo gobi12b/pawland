@@ -105,6 +105,7 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == Updater.ACTION_STATUS) { Updater.onStatus(this, intent)?.let { toast(it) }; return }
         val target = joinTarget(intent) ?: return
         when (screen) {
             "pse" -> pendingJoin = target
@@ -348,6 +349,78 @@ class MainActivity : Activity() {
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
+    // ------------------------------------------------------------ self-update (GitHub releases, betas included)
+
+    private var updatePill: TextView? = null
+    private var pendingRelease: Updater.Release? = null
+
+    /** Manual: always asks GitHub. Automatic: at most every 20 hours, quietly. */
+    private fun checkUpdates(manual: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!manual && now - prefs.getLong("updateCheckedAt", 0L) < UPDATE_EVERY_MS) return
+        if (manual) toast("Checking for updates…")
+        val current = Updater.currentVersion(this)
+        Thread({
+            val r = try {
+                Updater.latestNewer(current)
+            } catch (e: Exception) {
+                if (manual) runOnUiThread { toast("Couldn't reach GitHub — check your internet") }
+                return@Thread
+            }
+            prefs.edit().putLong("updateCheckedAt", now).apply()
+            runOnUiThread {
+                pendingRelease = r
+                when {
+                    r == null -> if (manual) toast("You're on the latest version (v$current) 🐾")
+                    manual -> confirmUpdate(r)
+                    else -> showUpdatePill(r)
+                }
+            }
+        }, "update-check").start()
+    }
+
+    private fun showUpdatePill(r: Updater.Release) {
+        updatePill?.apply { text = "⬆️ Update available: ${r.tag}"; visibility = View.VISIBLE }
+    }
+
+    private fun confirmUpdate(r: Updater.Release) {
+        val kb = (r.size + 1023) / 1024
+        AlertDialog.Builder(this)
+            .setTitle("Update to ${r.tag}?")
+            .setMessage("${r.name}\n\nDownload: $kb KB from GitHub. Your pets, stars and settings are kept.")
+            .setPositiveButton("Update") { _, _ -> startUpdate(r) }
+            .setNegativeButton("Later", null)
+            .setOnDismissListener { hideSystemBars() }
+            .show()
+    }
+
+    private fun startUpdate(r: Updater.Release) {
+        if (!Updater.canInstall(this)) {
+            toast("Allow Pawland to install updates, then tap Update again")
+            Updater.openInstallPermission(this)
+            return
+        }
+        val status = TextView(this).apply {
+            textSize = 16f; setTextColor(Look.CREAM); gravity = Gravity.CENTER
+            setPadding((24 * dp).toInt(), (24 * dp).toInt(), (24 * dp).toInt(), (24 * dp).toInt())
+            background = GradientDrawable().apply { setColor(Look.TEAL); cornerRadius = 20 * dp }
+            text = "Downloading ${r.tag}…"
+        }
+        val dlg = AlertDialog.Builder(this).setView(status).setCancelable(false).show()
+        Thread({
+            try {
+                val apk = Updater.download(this, r) { p -> runOnUiThread { status.text = "Downloading ${r.tag}… $p%" } }
+                runOnUiThread {
+                    status.text = "Installing…"
+                    try { Updater.install(this, apk) } catch (e: Exception) { toast("Couldn't start the installer: ${e.message}") }
+                    dlg.dismiss()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { dlg.dismiss(); toast("Download failed: ${e.message}") }
+            }
+        }, "update-download").start()
+    }
+
     // ------------------------------------------------------------ menu
 
     /** The lowest area you haven't cleared yet (areas clear strictly in order). */
@@ -399,6 +472,21 @@ class MainActivity : Activity() {
             corner("❓", Gravity.START, "How to play") { showHowTo() }
             corner("⚙", Gravity.END, "Settings") { showSettings() }
             addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+            // "update available" pill, shown when the daily check finds a newer release
+            updatePill = TextView(context).apply {
+                textSize = 14f; gravity = Gravity.CENTER; setTextColor(Look.DEEP)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                background = GradientDrawable().apply { cornerRadius = 18 * dp; setColor(Look.MINT); setStroke((2 * dp).toInt(), Look.DEEP) }
+                setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
+                visibility = View.GONE
+                setOnClickListener { Audio.play(Sfx.CLICK); pendingRelease?.let { confirmUpdate(it) } }
+            }
+            addView(updatePill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; topMargin = (4 * dp).toInt()
+            })
+            pendingRelease?.let { showUpdatePill(it) }
+            checkUpdates(manual = false)
 
             label("Pawland", 54f, Look.CREAM, topDp = 0).apply { typeface = Look.script; rotation = -4f }
 
@@ -602,6 +690,7 @@ class MainActivity : Activity() {
         toggle("⚡ Smooth 120 Hz", "hz120") { applyRefreshRate() }
         toggle("🌙 Reduce motion & flashes", "reduceMotion", Comfort.systemPrefersReduced(this)) { Comfort.reduce = it }
         box.button("🩺 Health & safety", 0x33FFFFFF, 48) { dlg?.dismiss(); showPseWarning { showMenu() } }
+        box.button("⬆️ Check for updates · v${Updater.currentVersion(this)}", 0x33FFFFFF, 48) { checkUpdates(manual = true) }
         dlg = AlertDialog.Builder(this).setView(box)
             .setOnDismissListener { prefs.edit().putString("name", name.text.toString().trim()).apply(); hideSystemBars() }
             .show()
@@ -1113,6 +1202,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        private const val UPDATE_EVERY_MS = 20L * 3600 * 1000
         const val REQ_LOCAL_NETWORK = 7
         const val SEARCH_HINT_MS = 8000L
     }
