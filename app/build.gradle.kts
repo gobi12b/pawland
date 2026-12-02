@@ -75,9 +75,7 @@ android {
         // assembleRelease does not re-run lint (lintVital): the CI `lint` job
         // gates every change with the full lintDebug run, keeping builds fast.
         checkReleaseBuilds = false
-        htmlReport = true
-        xmlReport = true
-        sarifReport = true
+        // HTML/XML/SARIF reports are always generated (app/build/reports/).
     }
 }
 
