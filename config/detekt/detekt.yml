@@ -1,6 +1,9 @@
 # detekt configuration, applied on top of detekt's default config
 # (--build-upon-default-config). Pre-existing findings live in baseline.xml;
 # anything new fails CI. See docs/CI.md.
+#
+# Thresholds are relaxed for game code (simulation/rendering loops, synthesized
+# audio) so detekt flags real outliers and likely bugs rather than style taste.
 
 style:
   # A game is full of tuning constants and coordinates; this rule is noise here.
@@ -9,9 +12,22 @@ style:
   # Line length is owned by ktlint (.editorconfig max_line_length).
   MaxLineLength:
     active: false
+  ReturnCount:
+    max: 6
+    excludeGuardClauses: true
 
 complexity:
-  # Rendering / game-loop code legitimately has many small helpers.
   TooManyFunctions:
-    thresholdInFiles: 40
-    thresholdInClasses: 40
+    thresholdInFiles: 60
+    thresholdInClasses: 60
+  LongMethod:
+    threshold: 120
+  CyclomaticComplexMethod:
+    threshold: 30
+  ComplexCondition:
+    threshold: 6
+  NestedBlockDepth:
+    threshold: 6
+  LongParameterList:
+    functionThreshold: 10
+    constructorThreshold: 12

@@ -74,6 +74,7 @@ jobs:
         with:
           sarif_file: gitleaks.sarif
           category: gitleaks
+          wait-for-processing: false # don't block the job on code-scanning ingestion
 
   # ---------------------------------------------------------------------------
   static-analysis:
@@ -135,6 +136,7 @@ jobs:
         with:
           sarif_file: build/ktlint.sarif
           category: ktlint
+          wait-for-processing: false # don't block the job on code-scanning ingestion
 
       - name: Upload detekt SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('build/detekt.sarif') != ''
@@ -142,6 +144,7 @@ jobs:
         with:
           sarif_file: build/detekt.sarif
           category: detekt
+          wait-for-processing: false # don't block the job on code-scanning ingestion
 
   # ---------------------------------------------------------------------------
   lint:
@@ -173,6 +176,7 @@ jobs:
         with:
           sarif_file: app/build/reports/lint-results-debug.sarif
           category: android-lint
+          wait-for-processing: false # don't block the job on code-scanning ingestion
 
   # ---------------------------------------------------------------------------
   test:
