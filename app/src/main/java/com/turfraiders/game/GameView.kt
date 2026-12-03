@@ -1843,10 +1843,19 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         outline.alpha = 0xCC
     }
 
+    private var clearedShown = false
+
     private fun drawHud(c: Canvas, e: Engine, me: Player?, dt: Float) {
         val pad = 12f * dp
         val top = safeTop + 6 * dp
         val showBoard = me == null || (me.alive && !e.over) // only while you're in play
+        if (e.rivalsCleared && !clearedShown) {
+            clearedShown = true
+            if (!e.over) {
+                powerBanner("🏆 Every rival is out!", "Claim ${Math.round(Engine.CLEAR_GOAL * 100)}% of the land to win")
+                Audio.play(Sfx.STAR)
+            }
+        }
         if (!showBoard) lbRect.setEmpty()
         hudBottom = top + 78 * dp
         // pause button, top-left
@@ -1869,7 +1878,8 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             pets.draw(c, me.char, l + 22 * dp, top + 38 * dp, 24 * dp, me.color, 0.45f, 0.9f, 0f, 0f, clock,
                 if (me.alive) Species.MOOD_NORMAL else Species.MOOD_SAD, shadow = false)
             val pct = e.percent(me)
-            val goal = if (e.fullCapture) 100f else max(1f, e.ranking().firstOrNull()?.let { e.percent(it) } ?: 1f)
+            val full = if (e.rivalsCleared) Math.round(Engine.CLEAR_GOAL * 100).toFloat() else 100f
+            val goal = if (e.fullCapture) full else max(1f, e.ranking().firstOrNull()?.let { e.percent(it) } ?: 1f)
             val target = (pct / goal).coerceIn(0f, 1f)
             if (abs(target - barTo) > 1e-4f) {
                 val shown = barShown()
@@ -1887,7 +1897,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             if (barFlash > 0f) pill(c, bx, by, bx + fw, by + 18 * dp, ((barFlash / 0.1f * 140).toInt() shl 24) or 0xFFFFFF)
             emoji.textSize = 18 * dp
             c.drawText(if (e.fullCapture) "🚩" else "👑", bx + bww + 18 * dp, top + 29 * dp, emoji)
-            val label = if (e.fullCapture) "${Math.round(pct)} / 100%" else "${Math.round(pct)}%"
+            val label = if (e.fullCapture) "${Math.round(pct)} / ${full.toInt()}%" else "${Math.round(pct)}%"
             outlined(c, label, bx + bww / 2, by + 14 * dp, 14 * dp, Color.WHITE)
         }
 

@@ -1,6 +1,7 @@
 package com.turfraiders.game
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -527,7 +528,7 @@ class EngineTest {
     }
 
     @Test
-    fun lastRivalGoneHandsYouTheWholeMap() {
+    fun lastRivalGoneLetsYouFinishTheMapAt95Percent() {
         val e = Engine(Levels.get(0), 6)
         val me = e.addPlayer(1, "You", PALETTE[0], 0)
         makeBots(e, 2, 20, 0.5f)
@@ -535,9 +536,21 @@ class EngineTest {
         e.start()
         for (b in e.players) if (b !== me) { e.ko(b, me, ""); b.out = true } // both retired for good
         e.update(1f / 60f)
+        assertTrue(e.rivalsCleared)
+        assertFalse("the rest of the land is yours to claim first", e.over)
+
+        fun own(share: Float) {
+            var n = 0
+            for (i in e.mask.indices) if (e.mask[i] && n < e.landCells * share) { e.setOwner(i, 1); n++ }
+        }
+        own(0.9f)
+        e.update(1f / 60f)
+        assertFalse("90% isn't enough", e.over)
+        own(0.955f)
+        e.update(1f / 60f)
         assertTrue(e.over)
         assertEquals(1, e.winnerId)
-        assertEquals(e.landCells, e.counts[1])
+        assertEquals(e.landCells, e.counts[1]) // the last slivers are swept up
     }
 
     // ---------------------------------------------------------------- area spawner
