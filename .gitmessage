@@ -1,0 +1,11 @@
+
+# <type>(<scope>)!: <description>        ≤ 72 chars, imperative, no final period
+#
+# <body: what and why, wrapped at 72>
+#
+# <footer: BREAKING CHANGE: …, Refs #123, Co-Authored-By: …>
+#
+# type: feat fix docs style refactor perf test build ci chore revert
+# scope (optional, lower-case): e.g. game, pets, ui, update, release, deps
+# '!' after type/scope marks a breaking change.
+# Enable this template: git config commit.template .gitmessage

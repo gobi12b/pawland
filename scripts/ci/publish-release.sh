@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # Publish the APK built by the `build` job (in ./dist) as a GitHub release.
 #
-#   refs/heads/main      -> rolling pre-release "rolling" (tag force-moved to
-#                           this commit, assets replaced; stable download URL:
-#                           releases/download/rolling/pawland-main.apk)
-#   refs/tags/vX.Y.Z     -> versioned release with auto-generated notes,
-#                           APK + SHA-256 + R8 mapping
+#   refs/tags/vX.Y.Z[-pre] -> versioned release with auto-generated notes,
+#                             APK + SHA-256 + R8 mapping (anything else: no-op)
 #
 # Idempotent (safe to re-run) and retries transient API failures (e.g. the
 # one-off "HTTP 403: Resource not accessible by integration" seen in run
@@ -15,7 +12,6 @@ set -euo pipefail
 : "${GITHUB_REPOSITORY:?}" "${GITHUB_SHA:?}" "${GITHUB_REF:?}" "${LABEL:?}" "${VERSION_NAME:?}" "${VERSION_CODE:?}"
 export GH_REPO=$GITHUB_REPOSITORY
 RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-ROLLING_TAG=rolling
 
 retry() {
   local n=1 max=5 delay=5
@@ -47,38 +43,4 @@ if [[ $GITHUB_REF == refs/tags/v* ]]; then
   exit 0
 fi
 
-if [[ $GITHUB_REF != refs/heads/main ]]; then
-  echo "Nothing to publish for $GITHUB_REF"; exit 0
-fi
-
-# ---- rolling pre-release from main ------------------------------------------
-cp "pawland-$LABEL.apk" pawland-main.apk
-sha256sum pawland-main.apk > pawland-main.apk.sha256
-cp "pawland-$LABEL-mapping.txt" pawland-main-mapping.txt
-
-# Point the rolling tag at this commit (create or force-move).
-move_tag() {
-  gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$ROLLING_TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null 2>&1 ||
-    gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$ROLLING_TAG" -f sha="$GITHUB_SHA" >/dev/null
-}
-retry move_tag
-
-notes="Rolling build of \`main\` — always the newest commit, may be unstable. For stable builds use the versioned (vX.Y.Z) releases.
-
-- Commit: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA
-- Version: \`$VERSION_NAME\` (versionCode $VERSION_CODE)
-- Workflow run: $RUN_URL
-- Updated: $(date -u '+%Y-%m-%d %H:%M UTC')
-
-Install \`pawland-main.apk\` on Android (allow installs from unknown sources)."
-files=(pawland-main.apk pawland-main.apk.sha256 pawland-main-mapping.txt)
-
-if release_exists "$ROLLING_TAG"; then
-  retry gh release edit "$ROLLING_TAG" --title "Pawland rolling build (main) — $VERSION_NAME" \
-    --notes "$notes" --prerelease --latest=false
-  retry gh release upload "$ROLLING_TAG" "${files[@]}" --clobber
-else
-  retry gh release create "$ROLLING_TAG" "${files[@]}" --verify-tag --prerelease --latest=false \
-    --title "Pawland rolling build (main) — $VERSION_NAME" --notes "$notes"
-fi
-echo "### Updated rolling pre-release [$ROLLING_TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$ROLLING_TAG) → \`$VERSION_NAME\`" >> "$GITHUB_STEP_SUMMARY"
+echo "Nothing to publish for $GITHUB_REF"
