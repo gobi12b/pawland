@@ -11,4 +11,6 @@
     <string name="setting_on">on</string>
     <string name="setting_off">off</string>
     <string name="lobby_row">"%1$s  %2$s"</string>
+    <string name="update_badge">UPDATE</string>
+    <string name="difficulty">Difficulty</string>
 </resources>

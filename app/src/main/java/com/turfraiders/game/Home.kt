@@ -178,7 +178,8 @@ object Home {
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
-    /** Bold lettering with a thick outline, like a sticker. */
+    /** Bold lettering with a thick outline, like a sticker. Built in code only. */
+    @android.annotation.SuppressLint("ViewConstructor")
     class Outlined(
         ctx: Context,
         var text: String,
@@ -310,6 +311,9 @@ object Home {
         private var unlockStart = -1L
         private var onUnlocked: (() -> Unit)? = null
         private val grey = ColorMatrix()
+        private var greyFilter: ColorMatrixColorFilter? = null
+        private var lastDrain = -1f
+        private val soft by lazy { CornerPathEffect(14 * dp) }
 
         var level: Level = Levels.all[0]
             set(v) { field = v; measureShape(); invalidate() }
@@ -409,12 +413,12 @@ object Home {
                 }
             }
             val drain = if (u >= 0f) (1f - ((u - 0.3f) / 0.5f).coerceIn(0f, 1f)) else locked
-            grey.setSaturation(1f - drain * 0.85f)
-            val filter = if (drain > 0f) ColorMatrixColorFilter(grey) else null
+            if (drain != lastDrain) { grey.setSaturation(1f - drain * 0.85f); greyFilter = ColorMatrixColorFilter(grey); lastDrain = drain }
+            val filter = if (drain > 0f) greyFilter else null
             fill.colorFilter = filter
             emoji.colorFilter = filter
 
-            fill.pathEffect = CornerPathEffect(14 * dp)
+            fill.pathEffect = soft
             fill.color = level.cliff
             for (k in 6 downTo 1) { outline(cx, cy + depth * k / 6f, rx, ry); c.drawPath(p, fill) }
             outline(cx, cy, rx, ry)
@@ -614,6 +618,7 @@ object Home {
      * "Pawland". Then [done] runs (a tap skips ahead). Reduce motion keeps the skit but drops
      * the falls, slides, tilt and flash: everyone simply pops into place.
      */
+    @android.annotation.SuppressLint("ViewConstructor") // built in code only, with its callback
     class Splash(ctx: Context, private val done: () -> Unit) : View(ctx) {
         private val dp = ctx.resources.displayMetrics.density
         private val sky = Backdrop()

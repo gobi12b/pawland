@@ -625,7 +625,7 @@ class MainActivity : Activity() {
                     }
                 }, LinearLayout.LayoutParams(px(62), px(62)))
                 addView(TextView(context).apply {
-                    text = "UPDATE"; textSize = 12f; setTextColor(Home.INK); gravity = Gravity.CENTER
+                    text = context.getString(R.string.update_badge); textSize = 12f; setTextColor(Home.INK); gravity = Gravity.CENTER
                     typeface = Home.chunky
                     background = GradientDrawable().apply { cornerRadius = 10 * dp; setColor(Color.WHITE); setStroke(px(2), Home.INK) }
                     setPadding(px(8), px(2), px(8), px(2))
@@ -814,7 +814,7 @@ class MainActivity : Activity() {
             diff.addView(diffEmoji)
             diff.addView(diffName)
             diff.addView(TextView(this@MainActivity).apply {
-                text = "Difficulty"; textSize = 12f; setTextColor(Home.INK); gravity = Gravity.CENTER
+                text = context.getString(R.string.difficulty); textSize = 12f; setTextColor(Home.INK); gravity = Gravity.CENTER
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             })
             paintDiff()
