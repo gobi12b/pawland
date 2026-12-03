@@ -8,6 +8,9 @@ Workflows live in `.github/workflows/`:
 | **CodeQL** | `codeql.yml` | Security analysis of the Java/Kotlin code |
 | Dependabot | `.github/dependabot.yml` | Weekly update PRs for GitHub Actions and Gradle (AGP, JUnit, wrapper) |
 
+See also: [CI-ARCHITECTURE.md](CI-ARCHITECTURE.md) (C4 diagrams of every workflow) and
+[RELEASING.md](RELEASING.md) (how to cut a release).
+
 ## Pipeline
 
 ```
@@ -37,7 +40,7 @@ when every check passed.
 | Push to any branch (`feature/*`, `fix/*`, `dev`, …) | all five | – |
 | Pull request into `main` | all five (required by branch protection) | – |
 | Push to `main` (i.e. a merged PR) | all five | **rolling pre-release** `rolling` |
-| Push of a tag `vX.Y.Z` (or `vX.Y.Z-rc.1`) | all five | **versioned GitHub Release** |
+| Push of a tag `vX.Y.Z` (or `vX.Y.Z-beta.1`) | all five | **versioned GitHub Release** |
 | Weekly schedule (Mon 03:23 UTC) | all five + `drift-report` | – |
 | Manual (`gh workflow run CI --ref main`) | all five + `drift-report` | rolling pre-release (on `main`) |
 
@@ -57,7 +60,8 @@ and tags are never cancelled because they publish releases.
   CI builds with `versionName=0.2.0`, creates the release with auto-generated notes
   (PRs/commits since the previous tag) and attaches `pawland-v0.2.0.apk`,
   `pawland-v0.2.0.apk.sha256` and `pawland-v0.2.0-mapping.txt`. Tags with a suffix
-  (`v0.2.0-rc.1`) become pre-releases.
+  (`v0.2.0-beta.1`) become pre-releases. Use only `-beta[.N]` suffixes: `versionCode`
+  and the in-app updater don't understand others (see [RELEASING.md](RELEASING.md)).
 * Publishing (`scripts/ci/publish-release.sh`) is idempotent and retries transient API
   errors, so a failed release job can simply be re-run.
 
@@ -68,14 +72,14 @@ and tags are never cancelled because they publish releases.
 | Property | CI value | Local default |
 |---|---|---|
 | `versionName` | tag without `v` (`0.2.0`), else `<last tag>-build.<run>+<sha>` | `0.0.0-local` |
-| `versionCode` | `github.run_number` of the CI workflow (monotonic) | `1` |
+| `versionCode` | from the name for `X.Y.Z` / `X.Y.Z-beta[.N]`: `(major·10000+minor·100+patch)·100 + (99 final / N beta)`; otherwise `github.run_number` | `1` |
 
 ```
 ./gradlew assembleRelease -PversionName=1.2.3 -PversionCode=42
 ```
 
 The workflow file keeps the name `android.yml` because renaming it would restart
-`run_number` (and therefore `versionCode`) at 1.
+`run_number` (the `versionCode` of rolling/branch builds) at 1.
 
 ### Signing
 

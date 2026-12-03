@@ -19,7 +19,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ## CI/CD
-GitHub Actions ([details](docs/CI.md)):
+GitHub Actions ([details](docs/CI.md), [C4 diagrams](docs/CI-ARCHITECTURE.md), [how to release](docs/RELEASING.md)):
 
 | When | What runs |
 |---|---|
