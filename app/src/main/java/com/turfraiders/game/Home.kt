@@ -757,8 +757,9 @@ object Home {
             if (raise > 0f) {
                 val bx = xOf(4) + w * 0.06f
                 val by = fox - w * cast[4][3] * 0.6f
-                val tx = bx + w * 0.2f
-                val ty = by - (by - h * 0.24f) * raise
+                // a short stick: the phone ends up in the gap between Kitty and Froggy
+                val tx = bx + w * 0.09f * raise
+                val ty = by - h * 0.27f * raise
                 val ph = w * 0.05f
                 fill.style = Paint.Style.STROKE; fill.strokeCap = Paint.Cap.ROUND
                 fill.strokeWidth = ph * 0.22f; fill.color = 0xFF2A2F45.toInt()
