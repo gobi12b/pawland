@@ -392,11 +392,14 @@ class MainActivity : Activity() {
 
     private var updatePill: TextView? = null
     private var pendingRelease: Updater.Release? = null
+    private var checkedThisRun = false
 
-    /** Manual: always asks GitHub. Automatic: at most every 20 hours, quietly. */
+    /** Manual: always asks GitHub. Automatic (each visit to the main screen): at most every 15 minutes, quietly. */
     private fun checkUpdates(manual: Boolean) {
         val now = System.currentTimeMillis()
-        if (!manual && now - prefs.getLong("updateCheckedAt", 0L) < UPDATE_EVERY_MS) return
+        // a fresh launch always looks once, so the main screen shows a pending update right away
+        if (!manual && (pendingRelease != null || (checkedThisRun && now - prefs.getLong("updateCheckedAt", 0L) < UPDATE_EVERY_MS))) return
+        checkedThisRun = true
         if (manual) toast("Checking for updates…")
         val current = Updater.currentVersion(this)
         Thread({
@@ -419,7 +422,11 @@ class MainActivity : Activity() {
     }
 
     private fun showUpdatePill(r: Updater.Release) {
-        updatePill?.apply { text = "⬆️ Update available: ${r.tag}"; visibility = View.VISIBLE }
+        updatePill?.apply {
+            text = "⬆️ Update available: ${r.tag} · tap to update"
+            contentDescription = "Update available: ${r.tag}. Tap to update."
+            visibility = View.VISIBLE
+        }
     }
 
     private fun confirmUpdate(r: Updater.Release) {
@@ -519,7 +526,7 @@ class MainActivity : Activity() {
                 background = GradientDrawable().apply { cornerRadius = 18 * dp; setColor(Look.MINT); setStroke((2 * dp).toInt(), Look.DEEP) }
                 setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
                 visibility = View.GONE
-                setOnClickListener { Audio.play(Sfx.CLICK); pendingRelease?.let { confirmUpdate(it) } }
+                setOnClickListener { Audio.play(Sfx.CLICK); pendingRelease?.let { startUpdate(it) } }
             }
             addView(updatePill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL; topMargin = (4 * dp).toInt()
@@ -1238,7 +1245,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        private const val UPDATE_EVERY_MS = 20L * 3600 * 1000
+        private const val UPDATE_EVERY_MS = 15L * 60 * 1000
         const val REQ_LOCAL_NETWORK = 7
         const val SEARCH_HINT_MS = 8000L
     }
