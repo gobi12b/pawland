@@ -35,11 +35,19 @@ base64 -d <<<"$KEYSTORE_B64" > "$work/release.keystore"
   --out "$work/signed.apk" "$work/aligned.apk"
 rm -f "$work/release.keystore"
 
-certs=$("$BT/apksigner" verify --print-certs "$work/signed.apk" 2>/dev/null)
-signers=$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' <<<"$certs" || true)
-got=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$certs")
-if [[ $signers -ne 1 || $got != "$expected" ]]; then
-  echo "::error title=Wrong signer::APK signed by '$got' ($signers signer(s)); expected exactly $expected (config/release-cert.sha256)."
+# Output differs between build-tools versions ("Signer #1 certificate SHA-256
+# digest: …" up to 36, "V3.0 Signer: certificate SHA-256 digest: …" from 37),
+# so rely only on "Number of signers" and the set of certificate digests.
+if ! out=$("$BT/apksigner" verify -v --print-certs "$work/signed.apk" 2>"$work/verify.err"); then
+  grep -v '^WARNING' "$work/verify.err" >&2 || true
+  echo "::error title=Verify failed::apksigner could not verify the signed APK."
+  exit 1
+fi
+signers=$(sed -n 's/^Number of signers: //p' <<<"$out")
+digests=$(grep -oE 'certificate SHA-256 digest: [0-9a-f]{64}' <<<"$out" | awk '{print $4}' | sort -u)
+if ! grep -qx 'Verifies' <<<"$out" || [[ $signers != 1 || $digests != "$expected" ]]; then
+  printf '%s\n' "$out" | grep -vE 'MD5|SHA-1' >&2
+  echo "::error title=Wrong signer::APK has ${signers:-?} signer(s) with certificate(s) '$(tr '\n' ' ' <<<"$digests")'; expected exactly $expected (config/release-cert.sha256)."
   exit 1
 fi
 
