@@ -653,7 +653,7 @@ class MainActivity : Activity() {
             nextArrow = chevron("›", "Next area", 1, Gravity.END)
             stage.addView(box, LinearLayout.LayoutParams(px(350), px(260)).apply { topMargin = -px(4) })
             petName = Home.Outlined(this@MainActivity, Characters.names[playerChar], 20f)
-            stage.addView(petName, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(2) })
+            stage.addView(petName, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = px(2) })
             trail = Home.Trail(this@MainActivity).apply {
                 stars = { this@MainActivity.stars(it) }
                 onPick = { if (it != area) { Audio.play(Sfx.CLICK); goTo(it) } }
@@ -763,7 +763,6 @@ class MainActivity : Activity() {
 
         /** Difficulty and Pet World panels, the dock, and the big Play ball over them. */
         fun bottom(bottom: FrameLayout) {
-            val total = Levels.all.sumOf { stars(it.id) }
             val navH = 80
 
             fun panel(leftSide: Boolean, colors: Pair<Int, Int>, shade: Int, desc: String, act: () -> Unit): LinearLayout {
@@ -795,7 +794,8 @@ class MainActivity : Activity() {
                 prefs.edit().putString("difficulty", Difficulty.current.name).apply()
                 Audio.play(Sfx.CLICK)
                 paintDiff()
-                diffEmoji.animate().scaleX(1.3f).scaleY(1.3f).setDuration(110).withEndAction { diffEmoji.animate().scaleX(1f).scaleY(1f).setDuration(160).start() }.start()
+                diffEmoji.animate().scaleX(1.3f).scaleY(1.3f).setDuration(110)
+                    .withEndAction { diffEmoji.animate().scaleX(1f).scaleY(1f).setDuration(160).start() }.start()
             }
             diff.addView(diffEmoji)
             diff.addView(diffName)
@@ -804,17 +804,6 @@ class MainActivity : Activity() {
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             })
             paintDiff()
-
-            // right: the Pet World map with your star count
-            val world = panel(false, Home.LEAF to 0xFF5FCF4F.toInt(), Home.LEAF_DARK, "Pet World: $total stars. Open the map.") { showLevels() }
-            world.addView(TextView(this@MainActivity).apply { text = "🗺️"; textSize = 30f; gravity = Gravity.CENTER })
-            world.addView(Home.Outlined(this@MainActivity, "PET WORLD", 17f))
-            world.addView(TextView(this@MainActivity).apply {
-                text = "⭐ $total / ${Levels.all.size * 3}"; textSize = 13f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-                typeface = Home.chunky
-                background = GradientDrawable().apply { cornerRadius = 10 * dp; setColor(Home.INK) }
-                setPadding(px(10), px(1), px(10), px(1))
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(2) })
 
             // the dock
             val dock = LinearLayout(this@MainActivity).apply {
@@ -836,10 +825,8 @@ class MainActivity : Activity() {
                     })
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
             }
-            dockItem("🐾", "Pets") { showPets() }
-            dockItem("🗺️", "World") { showLevels() }
-            dock.addView(View(this@MainActivity), LinearLayout.LayoutParams(px(130), ViewGroup.LayoutParams.MATCH_PARENT))
             dockItem("👫", "Friends") { showFriends() }
+            dock.addView(View(this@MainActivity), LinearLayout.LayoutParams(px(150), ViewGroup.LayoutParams.MATCH_PARENT))
             dockItem("❓", "How to") { showHowTo() }
 
             // the one big action: straight into your next area
@@ -860,7 +847,6 @@ class MainActivity : Activity() {
             }
             bottom.addView(play, FrameLayout.LayoutParams(px(140), px(140), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(8) })
             if (!Comfort.reduce) play.breathe(1.04f, 1600)
-
         }
     }
 

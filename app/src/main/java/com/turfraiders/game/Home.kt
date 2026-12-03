@@ -34,8 +34,6 @@ object Home {
     const val NAVY = 0xFF1B3F9E.toInt()
     const val INK = 0xFF16307A.toInt()
     const val BAR = 0xFF2453C4.toInt()
-    const val LEAF = 0xFF8BE36A.toInt()
-    const val LEAF_DARK = 0xFF3FA83A.toInt()
     const val ICE = 0xFFB9E3FF.toInt()
     const val ICE_DARK = 0xFF5E9FD8.toInt()
     const val GOLD = 0xFFFFD23A.toInt()
