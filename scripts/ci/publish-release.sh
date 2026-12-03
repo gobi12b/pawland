@@ -4,7 +4,8 @@
 #   refs/tags/vX.Y.Z[-pre] -> versioned release with auto-generated notes,
 #                             APK + SHA-256 + R8 mapping (anything else: no-op)
 #
-# Idempotent (safe to re-run) and retries transient API failures (e.g. the
+# Re-runnable until published (a draft is completed, a published release is
+# never changed) and retries transient API failures (e.g. the
 # one-off "HTTP 403: Resource not accessible by integration" seen in run
 # 46934605661). Needs GH_TOKEN with contents:write.
 set -euo pipefail
@@ -32,13 +33,24 @@ if [[ $GITHUB_REF == refs/tags/v* ]]; then
   files=("pawland-$LABEL.apk" "pawland-$LABEL.apk.sha256" "pawland-$LABEL-mapping.txt")
   prerelease=()
   [[ $tag == *-* ]] && prerelease=(--prerelease)
+  # Assets are attached to a draft and the release is published last, so a
+  # published release is complete and, with immutable releases on, final. A
+  # published release is never touched again: no asset can be swapped.
   if release_exists "$tag"; then
-    retry gh release upload "$tag" "${files[@]}" --clobber
+    if [[ $(gh release view "$tag" --json isDraft -q .isDraft) != true ]]; then
+      echo "::error title=Release exists::$tag is already published; published releases are never modified. Merge a fix to release the next version."
+      exit 1
+    fi
+    have=$(gh release view "$tag" --json assets -q '.assets[].name')
+    for f in "${files[@]}"; do
+      grep -qxF "$f" <<<"$have" || retry gh release upload "$tag" "$f"
+    done
   else
-    retry gh release create "$tag" "${files[@]}" --verify-tag "${prerelease[@]}" \
+    retry gh release create "$tag" "${files[@]}" --draft --verify-tag "${prerelease[@]}" \
       --title "Pawland $tag" --generate-notes \
-      --notes "Pawland $VERSION_NAME (versionCode $VERSION_CODE). Install \`pawland-$tag.apk\` on Android (allow installs from unknown sources); verify it with the \`.sha256\` file. Built by $RUN_URL."
+      --notes "Pawland $VERSION_NAME (versionCode $VERSION_CODE). Install \`pawland-$tag.apk\` on Android (allow installs from unknown sources); verify it with the \`.sha256\` file, its signing certificate (SHA-256 $(tr -d '\n' < "$GITHUB_WORKSPACE/config/release-cert.sha256")) or \`gh attestation verify pawland-$tag.apk -R $GITHUB_REPOSITORY\`. Built by $RUN_URL."
   fi
+  retry gh release edit "$tag" --draft=false
   echo "### Published release [$tag]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag)" >> "$GITHUB_STEP_SUMMARY"
   exit 0
 fi

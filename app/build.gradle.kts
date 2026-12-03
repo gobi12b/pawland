@@ -21,9 +21,9 @@ fun codeForName(name: String): Int? {
 
 // ---------------------------------------------------------------------------
 // Release signing: used only when ALL of these environment variables are set
-// (CI decodes the SIGNING_KEYSTORE_BASE64 secret into SIGNING_STORE_FILE).
-// Otherwise the release build is signed with the debug key so it stays
-// installable for testing. Never commit keystores or passwords.
+// (manual local signing). CI never sets them: it builds with the debug key and
+// the tag-only `sign` job re-signs the APK with apksigner (docs/CI.md#signing).
+// Never commit keystores or passwords.
 // ---------------------------------------------------------------------------
 val signingStoreFile = providers.environmentVariable("SIGNING_STORE_FILE")
 val signingStorePassword = providers.environmentVariable("SIGNING_STORE_PASSWORD")

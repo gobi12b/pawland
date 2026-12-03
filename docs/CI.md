@@ -87,8 +87,13 @@ The workflow file keeps the name `android.yml` because renaming it would restart
 
 ### Signing
 
-The release build uses a real key only when **all four** repository secrets exist;
-otherwise it is signed with the debug key (installable for testing, not for Play):
+`build` never sees the release key: on every ref it signs the release APK with the
+runner's throw-away debug key. On a `v*` tag the **`sign`** job (environment `release`:
+tag-only deployments, required reviewer) checks the tag is on `main`, re-signs the APK
+with `scripts/ci/sign-release.sh` (zipalign + apksigner, no Gradle, so no repository build
+code runs next to the key), fails unless exactly one signer matches
+`config/release-cert.sha256`, and attests build provenance. The secrets, all four
+required, are **environment** secrets of `release`:
 
 | Secret | Content |
 |---|---|
@@ -97,9 +102,9 @@ otherwise it is signed with the debug key (installable for testing, not for Play
 | `SIGNING_KEY_ALIAS` | key alias |
 | `SIGNING_KEY_PASSWORD` | key password |
 
-CI decodes the keystore to `$RUNNER_TEMP` (never into the workspace) and exposes it to
-Gradle as `SIGNING_STORE_FILE` etc. Secrets are not used for pull-request builds. The
-`build` job summary shows which certificate signed the APK.
+The keystore is decoded to a private temp dir and deleted right after signing.
+`release` then publishes the signed APK as a draft, attaches all assets and only then
+publishes it; it never modifies a published release (immutable releases are on).
 
 ## What each job checks
 
@@ -153,7 +158,7 @@ this keeps credentials out of the repo.
 * Artifact `pawland-apk`: release + debug APK, SHA-256, R8 mapping (14 days; 90 on main/tags).
 
 ### `release`
-See [Releases](#releases). Only this job has `contents: write`.
+See [Releases](#releases). `contents: write` here and in `tag`; publishes only the `sign` job's output.
 
 ### `drift-report` (weekly / manual)
 Compares Gradle wrapper, AGP and the newest SDK platform with what the project uses
@@ -188,9 +193,15 @@ required check; alerts show in Security → Code scanning and on PRs.
 
 * Workflow default `permissions: contents: read`; each job adds only what it needs
   (`security-events: write` for SARIF, `checks: write` for test annotations,
-  `contents: write` only in `tag` and `release`, `actions: write` only in `tag`).
-* Actions are pinned to major versions and updated by Dependabot; CLI tools are pinned
-  by version **and** SHA-256.
+  `contents: write` only in `tag` and `release`, `actions: write` only in `tag`,
+  `id-token`/`attestations: write` only in `sign`).
+* Actions are pinned to full commit SHAs (`# vX.Y.Z` comments; Dependabot updates both)
+  and the repository requires SHA pinning; CLI tools are pinned by version **and** SHA-256.
+* `v*` tags cannot be moved or deleted (ruleset `release-tags`); releases are immutable.
+  (A personal repo cannot exempt GitHub Actions from a tag *creation* rule, so creation is
+  gated by the `release` environment approval and the on-`main` check instead.)
+* Gradle dependencies are submitted to the dependency graph daily
+  (`dependency-submission.yml`), so Dependabot alerts cover AGP/Gradle/JUnit too.
 * Fork PRs get a read-only token, so SARIF upload is skipped for them.
 
 ## Branch protection (`main`)
@@ -237,9 +248,8 @@ Fix ktlint findings on your changed lines with `ktlint --format <file>` (binary 
 
 ## Future work
 
-* **Real signing key** – create an upload keystore, add the four `SIGNING_*` secrets
-  (ideally in a protected `release` environment), and consider Play App Signing + AAB
-  (`bundleRelease`).
+* **Dedicated signing key** – the release key is still the former debug key; rotate to a
+  dedicated key with an APK Signature Scheme v3 lineage (API 28+), or Play App Signing + AAB.
 * **Instrumented tests** – there are no `androidTest` tests yet; when added, run them with
   `reactivecircus/android-emulator-runner` (KVM-enabled `ubuntu-latest`, cached AVD
   snapshot) in a non-required job.
