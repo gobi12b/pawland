@@ -46,7 +46,6 @@ object Rules {
     const val GLIDE_RAMP = 0.3f       // seconds to ease back off after leaving the edge
     const val GLIDE_TAU = 0.25f       // time constant of the glide speed-up
     const val REVERSE_ANGLE = 2.618f  // ~150°: a steering input this far behind you flips you around instantly
-    const val REWIND_EXIT = 0.61f     // ~35°: steer this far off the trail and you leave the rewind
     const val RESPAWN = 3f
     const val SPAWN_PROTECT = 1.5f
     const val SPAWN_PROTECT_EASY = 3.0f // human spawns on the first two areas
@@ -173,15 +172,9 @@ class Player(val id: Int, var name: String, var color: Int, var char: Int) {
     var railRevT = 0f
     var railOffX = 0f  // small offset blended away after attaching, so the snap never pops
     var railOffY = 0f
-    /** Rewinding back along your own fresh trail (it shrinks behind you as you go). */
+    /** Legacy rewind flag, kept only for the party wire format; always false now. */
     @Volatile var reversing = false
-    /** The trail's path since leaving the yard (head positions ~0.1u apart) and how many trail
-     *  cells had been laid by each point, so rewinding can un-stamp exactly what came after. */
-    var pathX = FloatArray(256)
-    var pathY = FloatArray(256)
-    var pathC = IntArray(256)
-    var pathN = 0
-    var exitX = 0f     // last spot inside the yard, where a full rewind returns to
+    var exitX = 0f     // last spot inside the yard before heading out
     var exitY = 0f
     val trailCells = IntList(256)
     @Volatile var brain: Bot? = null
@@ -276,6 +269,8 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
     val rails by lazy { Rails(this) }
     private var gen = 0
     private val queue = IntArray(gw * gh)
+    /** Players who lost land to someone this tick: their yard may have been cut into islands. */
+    private val cut = BooleanArray(Rules.MAX_PLAYER_ID + 1)
 
     fun player(id: Int): Player? {
         for (p in players) if (p.id == id) return p
@@ -319,7 +314,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
     fun setOwner(i: Int, id: Int) {
         val o = owner[i].toInt()
         if (o == id) return
-        if (o != 0) { counts[o]--; ownerVersion[o]++ }
+        if (o != 0) { counts[o]--; ownerVersion[o]++; if (id != 0) cut[o] = true }
         if (id != 0) { counts[id]++; ownerVersion[id]++ }
         owner[i] = id.toByte()
         mark(i)
@@ -522,17 +517,11 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
             if (p.huntGrace > 0f) p.huntGrace = max(0f, p.huntGrace - dt)
             p.brain?.think(this, p, dt)
             if (p.brain == null && !p.touching) continue // you move only while you're holding the controls
-            // Steering (almost) straight back: flip around in place. Outside your yard that means
-            // rewinding along your own trail, which shrinks behind you.
-            if (!p.reversing && !p.target.isNaN() && (p.brain != null || p.touching) &&
+            // Steering (almost) straight back: flip around in place. Out on a trail you head back
+            // over your own line, which stays where it is (your own trail never catches you).
+            if (!p.target.isNaN() && (p.brain != null || p.touching) &&
                 abs(wrapAngle(p.target - p.angle)) > Rules.REVERSE_ANGLE) {
-                if (p.trailing && p.pathN >= 2) { p.reversing = true; p.railLoop = -1 }
-                else { p.angle = p.target; p.turnVel = 0f }
-            }
-            if (p.reversing) {
-                val sp = Rules.SPEED * dt * (if (p.brain != null) level.botSpeed else 1f)
-                rewind(p, sp)
-                continue
+                p.angle = p.target; p.turnVel = 0f
             }
             val tgt = p.target
             if (!tgt.isNaN()) {
@@ -569,6 +558,8 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         if (!frozen) runBalls(dt)
         if (!frozen) rollYarns(dt)
         if (!frozen && fullCapture && level.golden) runGolden(dt)
+        pruneIslands()
+        updateStats()
 
         // Every rival gone for good (solo): the whole map is yours.
         if (fullCapture && !over && players.any { it.brain != null } && players.none { it.brain != null && !it.out }) {
@@ -612,54 +603,6 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
             p.cells = counts[p.id]
             if (p.cells > p.best) p.best = p.cells
         }
-    }
-
-    /**
-     * Moves [p] [dist] back along its own trail path, un-stamping the trail it passes over.
-     * Leaves the rewind when the steering turns away from the trail, or once back in the yard.
-     */
-    private fun rewind(p: Player, dist: Float) {
-        var left = dist
-        var dirA = p.angle
-        while (left > 1e-5f && p.pathN > 0) {
-            val k = p.pathN - 1
-            val tx = p.pathX[k]
-            val ty = p.pathY[k]
-            val d = hypot(tx - p.x, ty - p.y)
-            if (d > 1e-4f) dirA = atan2(ty - p.y, tx - p.x)
-            if (d <= left) {
-                p.x = tx; p.y = ty
-                left -= d
-                // everything laid after this point is gone
-                unstampFrom(p, p.pathC[k])
-                p.pathN--
-            } else {
-                p.x += (tx - p.x) / d * left
-                p.y += (ty - p.y) / d * left
-                left = 0f
-            }
-        }
-        p.angle = dirA
-        p.sliding = false
-        if (p.pathN == 0) {
-            // fully rewound: step back into the yard; nothing was captured
-            unstampFrom(p, 0)
-            p.x = p.exitX; p.y = p.exitY
-            p.trailing = false
-            p.reversing = false
-            return
-        }
-        val w = wanted(p)
-        if (abs(wrapAngle(w - dirA)) > Rules.REWIND_EXIT) p.reversing = false // steer off the line: free again
-    }
-
-    /** Removes [p]'s trail cells from index [from] onwards. */
-    private fun unstampFrom(p: Player, from: Int) {
-        for (k in from until p.trailCells.size) {
-            val i = p.trailCells[k]
-            if (trail[i].toInt() == p.id) setTrail(i, 0)
-        }
-        p.trailCells.truncate(from)
     }
 
     /** The way [p] is asking to go: the finger for humans, otherwise its target or heading. */
@@ -794,7 +737,6 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         if (owner[c].toInt() == p.id) {
             if (!p.trailCells.isEmpty()) capture(p)
             p.trailing = false
-            p.pathN = 0
             p.exitX = p.x; p.exitY = p.y
         } else {
             p.trailing = true
@@ -811,13 +753,6 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
                 if (!mask[i] || owner[i].toInt() == p.id || trail[i].toInt() != 0) continue
                 setTrail(i, p.id)
                 p.trailCells.add(i)
-            }
-            // remember the path (and how much trail each point laid) so it can be rewound
-            val n = p.pathN
-            if (n == 0 || hypot(p.x - p.pathX[n - 1], p.y - p.pathY[n - 1]) >= 0.1f) {
-                if (n == p.pathX.size) { p.pathX = p.pathX.copyOf(n * 2); p.pathY = p.pathY.copyOf(n * 2); p.pathC = p.pathC.copyOf(n * 2) }
-                p.pathX[n] = p.x; p.pathY[n] = p.y; p.pathC[n] = p.trailCells.size
-                p.pathN = n + 1
             }
         }
     }
@@ -877,6 +812,49 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
             ko(q, p, "${p.name} surrounded ${q.obj()}", inherit = true, whole = true)
         }
         checkWipes(p)
+    }
+
+    /**
+     * A yard is always one piece: when someone cuts through a rival's land, the rival keeps
+     * only the biggest connected part and the cut-off islands go back to open land.
+     */
+    internal fun pruneIslands() {
+        for (id in 1..Rules.MAX_PLAYER_ID) {
+            if (!cut[id]) continue
+            cut[id] = false
+            if (counts[id] > 0) keepLargestPiece(id)
+        }
+    }
+
+    private fun keepLargestPiece(id: Int) {
+        val pid = id.toByte()
+        val first = gen + 1
+        var best = -1
+        var bestSize = -1
+        var pieces = 0
+        for (s in 0 until gw * gh) {
+            if (owner[s] != pid || stamp[s] >= first) continue
+            val label = ++gen
+            pieces++
+            var head = 0
+            var tail = 0
+            stamp[s] = label; queue[tail++] = s
+            while (head < tail) {
+                val c = queue[head++]
+                val cx = c % gw
+                val cy = c / gw
+                for (dy in -1..1) for (dx in -1..1) {
+                    val x = cx + dx
+                    val y = cy + dy
+                    if (x < 0 || y < 0 || x >= gw || y >= gh) continue
+                    val j = y * gw + x
+                    if (owner[j] == pid && stamp[j] < first) { stamp[j] = label; queue[tail++] = j }
+                }
+            }
+            if (tail > bestSize) { bestSize = tail; best = label }
+        }
+        if (pieces < 2) return
+        for (i in 0 until gw * gh) if (owner[i] == pid && stamp[i] != best) setOwner(i, 0)
     }
 
     private fun checkWipes(by: Player?) {
@@ -965,8 +943,6 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         }
         p.trailCells.clear()
         p.trailing = false
-        p.reversing = false
-        p.pathN = 0
         val heir = if (inherit && killer != null && killer !== p && killer.alive) killer else null
         val heirBefore = takerBefore
         val gone = if (keepLand && !whole) keepNearestHalf(p, heir?.id ?: 0) else {
@@ -1118,7 +1094,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         p.huntGrace = Rules.HUNT_GRACE
         p.renderInit = false
         p.glide = 1f; p.glideVx = 0f; p.glideVy = 0f; p.railLoop = -1; p.turnVel = 0f
-        p.reversing = false; p.pathN = 0; p.exitX = bx; p.exitY = by
+        p.reversing = false; p.exitX = bx; p.exitY = by
         p.trailCells.clear()
         p.trailing = false
         p.brain?.reset()
