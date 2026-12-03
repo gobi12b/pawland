@@ -4,7 +4,7 @@
 #   static-analysis ─┤      main:   tag      (next vX.Y.Z from Conventional Commits,
 #   lint ────────────┼──►            pushes the tag and starts the tag's run)
 #   test ────────────┤      v* tag: release  (versioned GitHub Release)
-#   build ───────────┘
+#   build ───────────┘      v* tag: sign     (release env: approval + key; no Gradle)
 #
 # (The file keeps its original name so github.run_number — used as versionCode —
 #  keeps increasing.)
@@ -45,12 +45,12 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # gitleaks scans the full history
 
       - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@v6
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: No credential files committed
         run: scripts/ci/check-forbidden-files.sh
@@ -83,7 +83,7 @@ jobs:
           scripts/ci/check-conventional-commits.sh --file "$RUNNER_TEMP/pr-title" ||
             { echo "::error title=PR title::PR title must be a Conventional Commit: '$PR_TITLE'"; exit 1; }
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TOOLS_DIR }}
           key: ci-tools-gitleaks-${{ hashFiles('scripts/ci/install-tools.sh') }}
@@ -98,7 +98,7 @@ jobs:
 
       - name: Upload gitleaks SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('gitleaks.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: gitleaks.sarif
           category: gitleaks
@@ -113,11 +113,11 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # ktlint gate diffs against the base branch
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TOOLS_DIR }}
           key: ci-tools-kotlin-${{ hashFiles('scripts/ci/install-tools.sh') }}
@@ -174,7 +174,7 @@ jobs:
 
       - name: Upload ktlint SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('build/ktlint.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: build/ktlint.sarif
           category: ktlint
@@ -182,7 +182,7 @@ jobs:
 
       - name: Upload detekt SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('build/detekt.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: build/detekt.sarif
           category: detekt
@@ -197,7 +197,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/android-setup
 
       - name: Android Lint (baseline in app/lint-baseline.xml)
@@ -205,7 +205,7 @@ jobs:
 
       - name: Upload lint reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lint-reports
           path: app/build/reports/lint-results-*
@@ -214,7 +214,7 @@ jobs:
 
       - name: Upload Android Lint SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('app/build/reports/lint-results-debug.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: app/build/reports/lint-results-debug.sarif
           category: android-lint
@@ -229,7 +229,7 @@ jobs:
       contents: read
       checks: write # test annotations
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/android-setup
 
       - name: Unit tests
@@ -237,7 +237,7 @@ jobs:
 
       - name: Test summary
         if: always()
-        uses: mikepenz/action-junit-report@v6
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
         with:
           report_paths: app/build/test-results/**/TEST-*.xml
           annotate_only: true
@@ -247,7 +247,7 @@ jobs:
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports
           path: |
@@ -268,7 +268,7 @@ jobs:
       version_code: ${{ steps.version.outputs.code }}
       label: ${{ steps.version.outputs.label }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # tags, for the version name
       - uses: ./.github/actions/android-setup
@@ -288,29 +288,9 @@ jobs:
           { echo "name=$name"; echo "code=$code"; echo "label=$label"; } >> "$GITHUB_OUTPUT"
           echo "versionName=$name versionCode=$code" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Real signing only for trusted refs and only when all secrets exist;
-      # otherwise build.gradle.kts falls back to the debug key.
-      - name: Release signing key (optional)
-        if: github.event_name != 'pull_request'
-        env:
-          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-          STORE_PW: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          KEY_PW: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: |
-          if [[ -n $KEYSTORE_B64 && -n $STORE_PW && -n $KEY_ALIAS && -n $KEY_PW ]]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            {
-              echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks"
-              echo "SIGNING_STORE_PASSWORD=$STORE_PW"
-              echo "SIGNING_KEY_ALIAS=$KEY_ALIAS"
-              echo "SIGNING_KEY_PASSWORD=$KEY_PW"
-            } >> "$GITHUB_ENV"
-            echo "Release signing key configured."
-          else
-            echo "No signing secrets: release APK will be signed with the debug key."
-          fi
-
+      # No signing secrets here: this job runs the repository's Gradle code on
+      # every branch. The release APK is signed with the runner's throw-away
+      # debug key; only the tag-only `sign` job (no Gradle) applies the real key.
       - name: Build debug + release APKs
         run: >
           ./gradlew assembleDebug assembleRelease
@@ -329,7 +309,7 @@ jobs:
           cp "$mapping" "dist/pawland-$LABEL-mapping.txt"
           (cd dist && sha256sum "pawland-$LABEL.apk" > "pawland-$LABEL.apk.sha256" && cat ./*.sha256)
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TOOLS_DIR }}
           key: ci-tools-gitleaks-${{ hashFiles('scripts/ci/install-tools.sh') }}
@@ -341,7 +321,7 @@ jobs:
         run: scripts/ci/apk-report.sh "dist/pawland-${{ steps.version.outputs.label }}.apk" "$APK_BUDGET_KB"
 
       - name: Upload APKs + R8 mapping
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pawland-apk
           path: dist/
@@ -358,7 +338,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Toolchain drift report
         run: scripts/ci/drift-report.sh >> "$GITHUB_STEP_SUMMARY"
 
@@ -382,7 +362,7 @@ jobs:
       group: tag-main
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # history + tags for the version calculation
       - name: Tag the next version and start its release run
@@ -411,10 +391,68 @@ jobs:
           echo "### Tagged [\`$tag\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag) — its run publishes the release" >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
-  # Tag run (pushed by hand, or started by the `tag` job above): publish the release.
+  # Tag runs only: re-sign the release APK with the real key. The key lives only
+  # in the `release` environment (tag-only, needs approval) and this job runs no
+  # repository build code: it checks the tag is on main, signs with apksigner,
+  # checks the signer against the pinned certificate and attests provenance.
+  sign:
+    name: sign
+    needs: [validate, static-analysis, lint, test, build]
+    if: >
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # build provenance
+      attestations: write # build provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # main's history for the ancestry check
+          persist-credentials: false
+
+      - name: Tag must be on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error title=Tag not on main::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main; refusing to sign."; exit 1; }
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pawland-apk
+          path: dist
+
+      - name: Sign with the release key and check the signer
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          LABEL: ${{ needs.build.outputs.label }}
+        run: scripts/ci/sign-release.sh "dist/pawland-$LABEL.apk"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-path: dist/pawland-${{ needs.build.outputs.label }}.apk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pawland-release
+          path: |
+            dist/pawland-${{ needs.build.outputs.label }}.apk
+            dist/pawland-${{ needs.build.outputs.label }}.apk.sha256
+            dist/pawland-${{ needs.build.outputs.label }}-mapping.txt
+          if-no-files-found: error
+          retention-days: 90
+
+  # ---------------------------------------------------------------------------
+  # Tag run (started by the `tag` job above): publish the signed APK.
   release:
     name: release
-    needs: [validate, static-analysis, lint, test, build]
+    needs: [build, sign]
     if: >
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       startsWith(github.ref, 'refs/tags/v')
@@ -426,12 +464,15 @@ jobs:
       group: release-${{ github.ref }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/ci
-      - uses: actions/download-artifact@v8
+          sparse-checkout: |
+            scripts/ci
+            config
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pawland-apk
+          name: pawland-release
           path: dist
       - name: Publish GitHub release
         env:

@@ -46,12 +46,10 @@ gitGraph
 | Kind | How it is made | Shown as | In-app updater |
 |---|---|---|---|
 | **Final** `vX.Y.Z` | automatically on every merge to `main` | **Latest** release | **offered** |
-| **Beta** `vX.Y.Z-beta[.N]` | push the tag by hand on a feature branch commit | pre-release | **offered** |
 
-> Use only `-beta` / `-beta.N` as a pre-release suffix, and give a beta the version the
-> next merge will get (`scripts/ci/next-version.sh` on the branch): `versionCode` and the
-> in-app updater only understand `-beta`, and a beta numbered above the next final would
-> block updating to it.
+> **No hand-made tags.** A tag ruleset lets only GitHub Actions create, move or delete
+> `v*` tags, and the `sign` job refuses any tag that is not on `main`. Betas are therefore
+> no longer published; test a branch with its `pawland-apk` CI artifact (debug-signed).
 
 ## Step by step
 
@@ -87,7 +85,8 @@ gitGraph
    sha256sum -c pawland-v0.8.0.apk.sha256
    BT=~/Android/Sdk/build-tools/36.0.0
    JAVA_HOME=/snap/android-studio/current/jbr PATH=$JAVA_HOME/bin:$PATH \
-     $BT/apksigner verify --print-certs pawland-v0.8.0.apk | grep SHA-256   # expected: d602b7…95a5
+     $BT/apksigner verify --print-certs pawland-v0.8.0.apk | grep SHA-256   # must equal config/release-cert.sha256
+   gh attestation verify pawland-v0.8.0.apk -R gobi12b/pawland              # built by this repo's CI at the tag
    $BT/aapt2 dump badging pawland-v0.8.0.apk | head -1                       # versionName / versionCode
    ```
 7. **Install it on a phone** and launch it:
@@ -117,11 +116,16 @@ gitGraph
 
 ## Signing
 
-CI signs with the key in the four `SIGNING_*` repository secrets (see
-[CI.md → Signing](CI.md#signing)). It is currently this machine's
-`~/.android/debug.keystore` (certificate SHA-256 `d602b7…95a5`). Every release has to be
-signed with the **same** key; otherwise Android refuses to install it over an existing
-install.
+Only the tag run's `sign` job touches the release key (see [CI.md → Signing](CI.md#signing)).
+The four `SIGNING_*` secrets live in the **`release` environment**, which deploys only from
+`v*.*.*` tags and waits for the maintainer's approval: **approve it under the run's
+"Review deployments"** for the release to be published.
+
+Every release must be signed with the **same** key, otherwise Android refuses to install
+it over an existing install. Its certificate is pinned in `config/release-cert.sha256`
+(`d602b701…8295a5`); `sign` fails if the secrets are missing or the APK ends up signed by
+anything else. The keystore is kept outside `~/.android` with a strong password and
+offline encrypted backups; losing it means no update can ever be shipped again.
 
 ## When something goes wrong
 
