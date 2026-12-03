@@ -3,6 +3,8 @@ package com.turfraiders.game
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.CornerPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -13,6 +15,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import kotlin.math.cos
@@ -49,7 +52,8 @@ object Home {
             val w = bounds.width().toFloat()
             val h = bounds.height().toFloat()
             fill.color = 0xFFFFFFFF.toInt() // a shader still takes the paint's alpha
-            fill.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(SKY_TOP, SKY_MID, SKY_MID, SKY_TOP), floatArrayOf(0f, 0.45f, 0.7f, 1f), Shader.TileMode.CLAMP)
+            val sky = intArrayOf(SKY_TOP, SKY_MID, SKY_MID, SKY_TOP)
+            fill.shader = LinearGradient(0f, 0f, 0f, h, sky, floatArrayOf(0f, 0.45f, 0.7f, 1f), Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w, h, fill)
             fill.shader = RadialGradient(w / 2, h * 0.5f, w * 0.75f, intArrayOf(GLOW, 0x008EF0EC), null, Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w, h, fill)
@@ -177,7 +181,13 @@ object Home {
     }
 
     /** Bold lettering with a thick outline, like a sticker. */
-    class Outlined(ctx: Context, var text: String, private val sizeSp: Float, private val color: Int = 0xFFFFFFFF.toInt(), private val outline: Int = INK) : View(ctx) {
+    class Outlined(
+        ctx: Context,
+        var text: String,
+        private val sizeSp: Float,
+        private val color: Int = 0xFFFFFFFF.toInt(),
+        private val outline: Int = INK,
+    ) : View(ctx) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = chunky
             textAlign = Paint.Align.CENTER
@@ -219,9 +229,13 @@ object Home {
         private val r = RectF()
         private val p = Path()
         var title = ""
+            set(v) { field = v; invalidate() }
         var progress = 0f
+            set(v) { field = v; invalidate() }
         var barText = ""
+            set(v) { field = v; invalidate() }
         var badge = ""
+            set(v) { field = v; invalidate() }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
             setMeasuredDimension((250 * dp).toInt(), (96 * dp).toInt())
@@ -265,7 +279,9 @@ object Home {
                 fill.color = 0x55FFFFFF
                 val rnd = Random(3)
                 c.save(); c.clipRect(r)
-                for (k in 0 until 10) c.drawCircle(r.left + rnd.nextFloat() * r.width(), r.top + rnd.nextFloat() * r.height(), (2 + rnd.nextFloat() * 3) * dp, fill)
+                for (k in 0 until 10) {
+                    c.drawCircle(r.left + rnd.nextFloat() * r.width(), r.top + rnd.nextFloat() * r.height(), (2 + rnd.nextFloat() * 3) * dp, fill)
+                }
                 c.restore()
             }
             outlined(c, barText, (left + full) / 2, top + bh / 2 + 7 * dp, 19 * dp)
@@ -280,25 +296,37 @@ object Home {
     }
 
     /**
-     * A floating chunk of the next area, cut from its real map shape and seen at a slant,
-     * with its own ground colours and a few of its decorations. Children (your pet) sit on top.
+     * A floating chunk of an area, cut from its real map shape and seen at a slant, with its
+     * own ground colours and props. It bobs in the sky over drifting clouds, its props sway and
+     * little stars twinkle. A locked area is drained of colour under a padlock; [unlock] shakes
+     * the lock off and floods the colour back in. Children (your pet) sit on top and bob along.
      */
     class Island(ctx: Context) : FrameLayout(ctx) {
         private val dp = ctx.resources.displayMetrics.density
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val p = Path()
         private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        private val radii = FloatArray(RAYS)
+        private val t0 = SystemClock.uptimeMillis()
+        private var shakeStart = -1L
+        private var unlockStart = -1L
+        private var onUnlocked: (() -> Unit)? = null
+        private val grey = ColorMatrix()
+
         var level: Level = Levels.all[0]
+            set(v) { field = v; measureShape(); invalidate() }
+        /** 1 = locked (grey, padlock), 0 = open. */
+        var locked = 0f
             set(v) { field = v; invalidate() }
+        /** Static when the player asked for reduced motion. */
+        var calm = false
 
-        init { setWillNotDraw(false); clipChildren = false; clipToPadding = false }
+        init { setWillNotDraw(false); clipChildren = false; clipToPadding = false; measureShape() }
 
-        /** Outer silhouette of the area shape: march each ray out from the middle. */
-        private fun outline(cx: Float, cy: Float, rx: Float, ry: Float) {
-            p.reset()
-            val n = 72
-            for (k in 0 until n) {
-                val a = k * (Math.PI * 2 / n)
+        /** Outer silhouette of the area shape: march each ray out from the middle, once per area. */
+        private fun measureShape() {
+            for (k in 0 until RAYS) {
+                val a = k * (Math.PI * 2 / RAYS)
                 val du = cos(a).toFloat()
                 val dv = sin(a).toFloat()
                 var last = 0.35f
@@ -307,11 +335,59 @@ object Home {
                     if (level.shape(du * t, dv * t)) last = t
                     t += 0.02f
                 }
-                val x = cx + du * last / 1.2f * rx
-                val y = cy + dv * last / 1.2f * ry
+                radii[k] = last / 1.2f
+            }
+        }
+
+        private fun outline(cx: Float, cy: Float, rx: Float, ry: Float) {
+            p.reset()
+            for (k in 0 until RAYS) {
+                val a = k * (Math.PI * 2 / RAYS)
+                val x = cx + cos(a).toFloat() * radii[k] * rx
+                val y = cy + sin(a).toFloat() * radii[k] * ry
                 if (k == 0) p.moveTo(x, y) else p.lineTo(x, y)
             }
             p.close()
+        }
+
+        /** Wobble the padlock: "not yet!" */
+        fun shakeLock() { shakeStart = SystemClock.uptimeMillis(); invalidate() }
+
+        /** Shake the lock loose, fling it away with a burst of sparkles and pour the colour back in. */
+        fun unlock(done: () -> Unit) {
+            onUnlocked = done
+            unlockStart = SystemClock.uptimeMillis()
+            invalidate()
+        }
+
+        private val time get() = if (calm) 0f else (SystemClock.uptimeMillis() - t0) / 1000f
+        private val bob get() = sin(time * 1.7f) * 5 * dp
+
+        override fun draw(c: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val time = time
+            // clouds drift beneath, in front of the sky but behind the island
+            fill.colorFilter = null
+            fill.color = 0xB3FFFFFF.toInt()
+            for (k in 0 until 2) {
+                val speed = 14f + k * 9f
+                val span = w + 160 * dp
+                val x = ((time * speed * dp + k * span * 0.55f) % span) - 80 * dp
+                val y = h * (0.84f + k * 0.1f)
+                val s = (1f - k * 0.3f) * dp
+                c.drawCircle(x, y, 20 * s, fill); c.drawCircle(x + 24 * s, y - 8 * s, 24 * s, fill)
+                c.drawCircle(x + 50 * s, y, 18 * s, fill); c.drawRect(x, y, x + 50 * s, y + 18 * s, fill)
+            }
+            // a soft shadow that tightens as the island rises
+            val lift = (bob + 5 * dp) / (10 * dp)
+            fill.color = 0x22000040
+            c.drawOval(w * (0.16f + lift * 0.03f), h * 0.86f, w * (0.84f - lift * 0.03f), h * 0.97f, fill)
+            c.save()
+            c.translate(0f, bob)
+            super.draw(c)
+            c.restore()
+            if (!calm || unlockStart > 0 || shakeStart > 0) postInvalidateOnAnimation()
         }
 
         override fun onDraw(c: Canvas) {
@@ -322,9 +398,25 @@ object Home {
             val rx = w * 0.46f
             val ry = h * 0.3f
             val depth = 18 * dp
+            val time = time
+            val now = SystemClock.uptimeMillis()
+
+            // unlock timeline: 0..0.3 shake, 0.3..1 lock flies off while the colour returns
+            var u = -1f
+            if (unlockStart > 0) {
+                u = (now - unlockStart) / 1700f
+                if (u >= 1f) {
+                    unlockStart = -1; u = -1f; locked = 0f
+                    onUnlocked?.let { onUnlocked = null; post(it) }
+                }
+            }
+            val drain = if (u >= 0f) (1f - ((u - 0.3f) / 0.5f).coerceIn(0f, 1f)) else locked
+            grey.setSaturation(1f - drain * 0.85f)
+            val filter = if (drain > 0f) ColorMatrixColorFilter(grey) else null
+            fill.colorFilter = filter
+            emoji.colorFilter = filter
+
             fill.pathEffect = CornerPathEffect(14 * dp)
-            fill.color = 0x22000040
-            outline(cx, cy + depth + 16 * dp, rx * 0.95f, ry * 0.8f); c.drawPath(p, fill)
             fill.color = level.cliff
             for (k in 6 downTo 1) { outline(cx, cy + depth * k / 6f, rx, ry); c.drawPath(p, fill) }
             outline(cx, cy, rx, ry)
@@ -333,7 +425,7 @@ object Home {
             c.drawPath(p, fill)
             fill.style = Paint.Style.FILL
             fill.pathEffect = null
-            // a few speckles and the area's own props
+            // speckles and the area's own props, each swaying on its own beat
             val rnd = Random(level.id * 31 + 5)
             fill.color = level.groundDeco
             for (k in 0 until 14) {
@@ -345,9 +437,177 @@ object Home {
                 emoji.textSize = 26 * dp
                 for (k in 0 until 4) {
                     val a = (k / 4f + 0.13f) * 6.283f
-                    c.drawText(level.deco[k % level.deco.size], cx + cos(a) * rx * 0.62f, cy + sin(a) * ry * 0.55f + 9 * dp, emoji)
+                    val x = cx + cos(a) * rx * 0.62f
+                    val y = cy + sin(a) * ry * 0.55f + 9 * dp
+                    c.save()
+                    c.translate(x, y - abs(sin(time * 2.2f + k * 1.3f)) * 4 * dp)
+                    c.rotate(sin(time * 1.6f + k) * 7f)
+                    c.drawText(level.deco[k % level.deco.size], 0f, 0f, emoji)
+                    c.restore()
                 }
+            }
+            fill.colorFilter = null
+            emoji.colorFilter = null
+            // twinkles over an open island
+            if (drain < 1f && !calm) {
+                val tw = Random(level.id + 77)
+                for (k in 0 until 5) {
+                    val a = (sin(time * 2.4f + k * 2.1f) + 1f) / 2f
+                    sparkle(c, w * (0.12f + tw.nextFloat() * 0.76f), h * (0.08f + tw.nextFloat() * 0.4f), (3 + a * 5) * dp, (a * 200 * (1f - drain)).toInt())
+                }
+            }
+            if (drain > 0f || u >= 0f) drawLock(c, cx, cy - 26 * dp, now, u)
+        }
+
+        private fun sparkle(c: Canvas, x: Float, y: Float, r: Float, alpha: Int) {
+            if (alpha <= 0) return
+            fill.color = (alpha.coerceIn(0, 255) shl 24) or 0xFFFFFF
+            p.reset()
+            p.moveTo(x, y - r); p.quadTo(x, y, x + r, y); p.quadTo(x, y, x, y + r); p.quadTo(x, y, x - r, y); p.quadTo(x, y, x, y - r)
+            c.drawPath(p, fill)
+        }
+
+        private fun drawLock(c: Canvas, x: Float, y0: Float, now: Long, u: Float) {
+            var rot = 0f
+            var y = y0 + sin(time * 2f) * 3 * dp
+            var scale = 1f
+            var alpha = 255
+            var shackleUp = 0f
+            if (shakeStart > 0) {
+                val s = (now - shakeStart) / 500f
+                if (s >= 1f) shakeStart = -1 else rot = sin(s * 25f) * 14f * (1f - s)
+            }
+            if (u >= 0f) {
+                if (u < 0.3f) {
+                    rot = sin(u * 80f) * 12f * (u / 0.3f)
+                } else {
+                    val f = (u - 0.3f) / 0.7f
+                    shackleUp = (f * 4f).coerceAtMost(1f)
+                    y -= f * f * 140 * dp
+                    scale = 1f + f * 0.6f
+                    alpha = ((1f - f) * 255).toInt()
+                    rot = f * 40f
+                    burst(c, x, y0, f)
+                }
+            }
+            c.save()
+            c.translate(x, y)
+            c.rotate(rot)
+            c.scale(scale, scale)
+            val a = alpha.coerceIn(0, 255)
+            fill.color = (a shl 24) or 0x16307A
+            fill.style = Paint.Style.STROKE; fill.strokeWidth = 9 * dp; fill.strokeCap = Paint.Cap.ROUND
+            val rise = shackleUp * 12 * dp
+            c.drawArc(-17 * dp, -42 * dp - rise, 17 * dp, -6 * dp - rise, 180f, 180f, false, fill)
+            c.drawLine(17 * dp, -24 * dp - rise, 17 * dp, -6 * dp - rise * 0.2f, fill)
+            if (shackleUp < 0.5f) c.drawLine(-17 * dp, -24 * dp - rise, -17 * dp, -6 * dp, fill)
+            fill.strokeWidth = 5 * dp; fill.color = (a shl 24) or 0xD9E2E1
+            c.drawArc(-17 * dp, -42 * dp - rise, 17 * dp, -6 * dp - rise, 180f, 180f, false, fill)
+            fill.style = Paint.Style.FILL
+            fill.color = (a shl 24) or 0x16307A
+            c.drawRoundRect(-30 * dp, -14 * dp, 30 * dp, 32 * dp, 10 * dp, 10 * dp, fill)
+            fill.color = (a shl 24) or 0xFFD23A
+            c.drawRoundRect(-26 * dp, -10 * dp, 26 * dp, 28 * dp, 8 * dp, 8 * dp, fill)
+            fill.color = (a / 2 shl 24) or 0xFFFFFF
+            c.drawRoundRect(-22 * dp, -7 * dp, -8 * dp, 0f, 4 * dp, 4 * dp, fill)
+            fill.color = (a shl 24) or 0x16307A
+            c.drawCircle(0f, 6 * dp, 5 * dp, fill)
+            c.drawRect(-2 * dp, 6 * dp, 2 * dp, 18 * dp, fill)
+            c.restore()
+        }
+
+        private fun burst(c: Canvas, x: Float, y: Float, f: Float) {
+            val n = 14
+            for (k in 0 until n) {
+                val a = k * 6.283f / n
+                val d = (20 + f * 130) * dp
+                sparkle(c, x + cos(a) * d, y + sin(a) * d * 0.7f, (9 - f * 6) * dp, ((1f - f) * 255).toInt())
+            }
+        }
+
+        private companion object { const val RAYS = 72 }
+    }
+
+    /**
+     * The road through the Pet World: one stop per area, joined by a path that is solid where
+     * it's open and dashed past the last unlocked stop. The chosen stop is ringed; tap to pick.
+     */
+    class Trail(ctx: Context) : View(ctx) {
+        private val dp = ctx.resources.displayMetrics.density
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        private val dash = android.graphics.DashPathEffect(floatArrayOf(6f, 6f), 0f)
+        private var popId = -1
+        private var popStart = 0L
+
+        /** Areas you can play: everything up to and including this one. */
+        var open = 0
+            set(v) { field = v; invalidate() }
+        var selected = 0
+            set(v) { field = v; invalidate() }
+        var stars: (Int) -> Int = { 0 }
+        var onPick: (Int) -> Unit = {}
+
+        /** A little bounce on a stop (it just opened). */
+        fun pop(id: Int) { popId = id; popStart = SystemClock.uptimeMillis(); invalidate() }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (58 * dp).toInt())
+
+        private fun xOf(id: Int): Float {
+            val n = Levels.all.size
+            val pad = 26 * dp
+            return pad + (width - pad * 2) * id / (n - 1f)
+        }
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                val id = Levels.all.indices.minByOrNull { abs(xOf(it) - e.x) } ?: return true
+                onPick(id)
+            }
+            return true
+        }
+
+        override fun onDraw(c: Canvas) {
+            val n = Levels.all.size
+            val y = height / 2f
+            fill.strokeWidth = 4 * dp
+            fill.style = Paint.Style.STROKE
+            for (k in 0 until n - 1) {
+                val on = k + 1 <= open
+                fill.color = if (on) 0xFFFFFFFF.toInt() else 0x88FFFFFF.toInt()
+                fill.pathEffect = if (on) null else dash
+                c.drawLine(xOf(k), y, xOf(k + 1), y, fill)
+            }
+            fill.pathEffect = null
+            fill.style = Paint.Style.FILL
+            val now = SystemClock.uptimeMillis()
+            for (k in 0 until n) {
+                val x = xOf(k)
+                var r = (if (k == selected) 20 else 15) * dp
+                if (k == popId) {
+                    val f = (now - popStart) / 600f
+                    if (f >= 1f) popId = -1 else { r *= 1f + sin(f * Math.PI.toFloat()) * 0.45f; postInvalidateOnAnimation() }
+                }
+                val isOpen = k <= open
+                if (k == selected) {
+                    fill.color = INK
+                    c.drawCircle(x, y + 2 * dp, r + 4 * dp, fill)
+                    fill.color = 0xFFFFFFFF.toInt()
+                    c.drawCircle(x, y, r + 4 * dp, fill)
+                }
+                fill.color = when {
+                    !isOpen -> 0xFF8DA6C9.toInt()
+                    stars(k) > 0 -> GOLD
+                    else -> 0xFF7DF0C8.toInt()
+                }
+                c.drawCircle(x, y, r, fill)
+                emoji.textSize = r * 1.05f
+                c.drawText(if (isOpen) Levels.all[k].emoji else "🔒", x, y + r * 0.38f, emoji)
             }
         }
     }
+
+    private fun abs(v: Float) = kotlin.math.abs(v)
 }

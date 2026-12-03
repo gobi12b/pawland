@@ -505,6 +505,17 @@ class MainActivity : Activity() {
 
     /** Builds the home screen: top bar, your pet on its island, and the Play dock. */
     private inner class HomeMenu {
+        var area = nextArea
+        /** The area whose unlock is being shown (-1: none). */
+        var revealing = -1
+        lateinit var island: Home.Island
+        lateinit var hero: PetView
+        lateinit var bubble: Home.AreaBubble
+        lateinit var trail: Home.Trail
+        lateinit var petName: Home.Outlined
+        lateinit var prevArrow: View
+        lateinit var nextArrow: View
+
         fun show() {
             screen = "menu"
             session = null
@@ -528,6 +539,11 @@ class MainActivity : Activity() {
             column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(210)))
             bottom(bottom)
             setContentView(root)
+
+            // first visit after clearing an area: show the next one unlocking
+            val seen = prefs.getInt("seenUnlocked", -1)
+            if (seen != unlocked) prefs.edit().putInt("seenUnlocked", unlocked).apply()
+            if (seen in 0 until unlocked && unlocked < Levels.all.size && !Comfort.reduce) revealUnlock(unlocked)
         }
 
         fun px(v: Int) = (v * dp).toInt()
@@ -586,9 +602,6 @@ class MainActivity : Activity() {
 
         /** Your pet on a floating chunk of the next area, under its progress bubble. */
         fun stage(middle: FrameLayout, face: PetView) {
-            val cleared = unlocked.coerceIn(0, Levels.all.size)
-            val lv = Levels.get(nextArea)
-
             // update bubble, floating top right like a notification
             updatePill = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
@@ -609,50 +622,48 @@ class MainActivity : Activity() {
                     setPadding(px(8), px(2), px(8), px(2))
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = -px(10) })
             }
-            middle.addView(updatePill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.TOP).apply { topMargin = px(14); marginEnd = px(14) })
+            val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+            middle.addView(updatePill, FrameLayout.LayoutParams(wrap, wrap, Gravity.END or Gravity.TOP).apply { topMargin = px(14); marginEnd = px(14) })
             pendingRelease?.let { showUpdatePill(it) }
             checkUpdates(manual = false)
 
             val stage = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false }
-            middle.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { topMargin = px(10) })
-            stage.addView(Home.AreaBubble(this@MainActivity).apply {
-                title = lv.name
-                progress = cleared / Levels.all.size.toFloat()
-                barText = if (cleared >= Levels.all.size) "All clear!" else "Area ${lv.id + 1}/${Levels.all.size}"
-                badge = lv.emoji
-                contentDescription = "Next area: ${lv.name}. $cleared of ${Levels.all.size} areas cleared."
-                setOnClickListener { Audio.play(Sfx.CLICK); showLevels() }
-            })
-            val island = Home.Island(this@MainActivity).apply { level = lv }
-            val hero = PetView(this@MainActivity).apply {
+            middle.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wrap, Gravity.CENTER).apply { topMargin = px(10) })
+            bubble = Home.AreaBubble(this@MainActivity).apply { setOnClickListener { Audio.play(Sfx.CLICK); showLevels() } }
+            stage.addView(bubble)
+
+            // the island sits in a box so the arrows stay put while maps slide past
+            val box = FrameLayout(this@MainActivity).apply { clipChildren = false }
+            island = Home.Island(this@MainActivity).apply { calm = Comfort.reduce }
+            box.addView(island, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            hero = PetView(this@MainActivity).apply {
                 kind = playerChar
-                contentDescription = "Your pet: ${Characters.names[playerChar]}. Tap to change."
-                setOnClickListener { Audio.play(Sfx.CLICK); showPets() }
+                setOnClickListener { cycle(1, face) }
             }
             island.addView(hero, FrameLayout.LayoutParams(px(184), px(184), Gravity.CENTER_HORIZONTAL or Gravity.TOP))
-            val name = Home.Outlined(this@MainActivity, Characters.names[playerChar], 20f)
-            fun cycle(d: Int) {
-                val k = Math.floorMod(playerChar + d, Characters.emoji.size)
-                prefs.edit().putInt("char", k).apply()
-                hero.kind = k
-                face.kind = k
-                hero.contentDescription = "Your pet: ${Characters.names[k]}. Tap to change."
-                name.set(Characters.names[k])
-                Audio.play(Sfx.PET + k, 0.8f)
-                hero.celebrate()
-            }
             fun chevron(t: String, desc: String, d: Int, g: Int) = TextView(this@MainActivity).apply {
                 text = t; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
                 setPadding(0, 0, 0, px(4))
                 contentDescription = desc
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }
-                setOnClickListener { cycle(d) }
-                island.addView(this, FrameLayout.LayoutParams(px(42), px(42), g or Gravity.TOP).apply { topMargin = px(130) })
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x44FFFFFF); setStroke(px(2), 0x88FFFFFF.toInt()) }
+                setOnClickListener { Audio.play(Sfx.CLICK); goTo(area + d) }
+                box.addView(this, FrameLayout.LayoutParams(px(44), px(44), g or Gravity.TOP).apply { topMargin = px(130) })
             }
-            chevron("‹", "Previous pet", -1, Gravity.START)
-            chevron("›", "Next pet", 1, Gravity.END)
-            stage.addView(island, LinearLayout.LayoutParams(px(350), px(260)).apply { topMargin = -px(4) })
-            stage.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(2) })
+            prevArrow = chevron("‹", "Previous area", -1, Gravity.START)
+            nextArrow = chevron("›", "Next area", 1, Gravity.END)
+            stage.addView(box, LinearLayout.LayoutParams(px(350), px(260)).apply { topMargin = -px(4) })
+            petName = Home.Outlined(this@MainActivity, Characters.names[playerChar], 20f)
+            stage.addView(petName, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(2) })
+            trail = Home.Trail(this@MainActivity).apply {
+                stars = { this@MainActivity.stars(it) }
+                onPick = { if (it != area) { Audio.play(Sfx.CLICK); goTo(it) } }
+                contentDescription = "Pet World road: ${unlocked.coerceAtMost(Levels.all.size)} of ${Levels.all.size} areas cleared"
+            }
+            stage.addView(trail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = px(6); marginStart = px(18); marginEnd = px(18)
+            })
+            paintArea()
+
             // a gentle wiggle every few seconds says "tap me" (≤1 Hz; off with reduced motion)
             if (!Comfort.reduce) {
                 val wiggle = object : Runnable {
@@ -666,13 +677,93 @@ class MainActivity : Activity() {
                 }
                 hero.postDelayed(wiggle, 2500)
             }
+        }
 
+        /** Tap the pet: the next one hops on. */
+        fun cycle(d: Int, face: PetView) {
+            val k = Math.floorMod(playerChar + d, Characters.emoji.size)
+            prefs.edit().putInt("char", k).apply()
+            hero.kind = k
+            face.kind = k
+            Audio.play(Sfx.PET + k, 0.8f)
+            hero.celebrate()
+            paintArea()
+        }
+
+        /** Areas you may play; one that's mid-reveal still counts as locked. */
+        fun isOpen(id: Int) = id <= unlocked && id != revealing
+
+        /** Show [area] everywhere: bubble, island, arrows and the road. */
+        fun paintArea() {
+            val lv = Levels.get(area)
+            val n = Levels.all.size
+            val cleared = unlocked.coerceIn(0, n)
+            val open = isOpen(area)
+            val s = stars(area)
+            bubble.title = lv.name
+            bubble.progress = cleared / n.toFloat()
+            bubble.barText = when {
+                !open -> "Locked"
+                s > 0 -> "★".repeat(s) + "☆".repeat(3 - s)
+                else -> "Area ${area + 1}/$n"
+            }
+            bubble.badge = if (open) lv.emoji else "🔒"
+            bubble.contentDescription = "${lv.name}: ${if (open) "area ${area + 1} of $n, $s stars" else "locked"}. $cleared of $n areas cleared."
+            island.level = lv
+            island.locked = if (open) 0f else 1f
+            hero.visibility = if (open) View.VISIBLE else View.INVISIBLE
+            hero.contentDescription = "Your pet: ${Characters.names[playerChar]}. Tap to swap pets."
+            petName.set(if (open) Characters.names[playerChar] else "Clear ${Levels.get(area - 1).name} first")
+            prevArrow.visibility = if (area > 0) View.VISIBLE else View.INVISIBLE
+            nextArrow.visibility = if (area < n - 1) View.VISIBLE else View.INVISIBLE
+            trail.open = if (revealing >= 0) revealing - 1 else unlocked
+            trail.selected = area
+        }
+
+        /** Slide the current island away and the next one in. */
+        fun goTo(id: Int, then: (() -> Unit)? = null) {
+            if (id == area || id !in Levels.all.indices) return
+            val dir = if (id > area) 1 else -1
+            if (Comfort.reduce) { area = id; paintArea(); then?.invoke(); return }
+            Audio.play(Sfx.WHOOSH, 0.4f)
+            val dist = island.width * 1.15f
+            island.animate().cancel()
+            island.animate().translationX(-dir * dist).alpha(0f).setDuration(170).withEndAction {
+                area = id
+                paintArea()
+                island.translationX = dir * dist
+                island.animate().translationX(0f).alpha(1f).setDuration(280).setInterpolator(OvershootInterpolator(1.2f))
+                    .withEndAction { then?.invoke() }.start()
+            }.start()
+        }
+
+        /**
+         * You just cleared an area: start on it, glide along the road to the newly opened one,
+         * then shake its padlock off and let your pet hop on.
+         */
+        fun revealUnlock(fresh: Int) {
+            revealing = fresh
+            area = fresh - 1
+            paintArea()
+            island.postDelayed({
+                goTo(fresh) {
+                    island.postDelayed({
+                        Audio.play(Sfx.GOLD)
+                        island.unlock {
+                            revealing = -1
+                            paintArea()
+                            trail.pop(fresh)
+                            hero.celebrate()
+                            Audio.play(Sfx.STAR)
+                        }
+                    }, 350)
+                }
+            }, 900)
         }
 
         /** Difficulty and Pet World panels, the dock, and the big Play ball over them. */
         fun bottom(bottom: FrameLayout) {
             val total = Levels.all.sumOf { stars(it.id) }
-            val lv = Levels.get(nextArea)
             val navH = 80
 
             fun panel(leftSide: Boolean, colors: Pair<Int, Int>, shade: Int, desc: String, act: () -> Unit): LinearLayout {
@@ -755,9 +846,17 @@ class MainActivity : Activity() {
             val ball = Home.PlayBall(dp)
             val play = View(this@MainActivity).apply {
                 background = ball
-                contentDescription = "Play ${lv.name}"
+                contentDescription = "Play"
                 pressable { ball.pressed = it }
-                setOnClickListener { Audio.play(Sfx.CLICK); startLevel(lv.id) }
+                setOnClickListener {
+                    Audio.play(Sfx.CLICK)
+                    if (isOpen(area)) startLevel(area)
+                    else if (revealing < 0) {
+                        Audio.play(Sfx.BOOP)
+                        island.shakeLock()
+                        island.postDelayed({ goTo(nextArea) }, 550)
+                    }
+                }
             }
             bottom.addView(play, FrameLayout.LayoutParams(px(140), px(140), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(8) })
             if (!Comfort.reduce) play.breathe(1.04f, 1600)
