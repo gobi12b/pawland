@@ -85,7 +85,7 @@ class MainActivity : Activity() {
         Audio.musicOn = prefs.getBoolean("music", true)
         Audio.sfxOn = prefs.getBoolean("sfx", true)
         Difficulty.current = Difficulty.of(prefs.getString("difficulty", null))
-        Audio.init()
+        Audio.init(applicationContext)
         if (prefs.getInt("roster", 1) < 2) {
             // the roster shrank from 14 to 8 pets: keep everyone on their nearest pet
             prefs.edit().putInt("char", Characters.migrate(prefs.getInt("char", 0))).putInt("roster", 2).apply()
@@ -506,6 +506,7 @@ class MainActivity : Activity() {
         screen = "menu"
         session = null
         Audio.music(0)
+        Audio.prepare(nextArea + 1) // render the next area's song while the player is on the menu
         page {
             val topRow = FrameLayout(context)
             fun corner(s: String, g: Int, desc: String, act: () -> Unit) = TextView(context).apply {
