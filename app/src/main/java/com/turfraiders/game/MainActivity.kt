@@ -99,8 +99,15 @@ class MainActivity : Activity() {
         Comfort.load(this)
         Bot.log = { android.util.Log.d("PawlandAI", it) }
         applyRefreshRate()
-        // first launch: the photosensitivity warning comes first, then straight into the tutorial
-        if (!prefs.getBoolean("pseWarningAck", false)) showPseWarning { firstScreen() } else firstScreen()
+        // the pets say hello; then on first launch the photosensitivity warning, then the tutorial
+        screen = "splash"
+        setContentView(
+            Home.Splash(this) {
+                if (screen == "splash") {
+                    if (!prefs.getBoolean("pseWarningAck", false)) showPseWarning { firstScreen() } else firstScreen()
+                }
+            },
+        )
         hideSystemBars()
     }
 
@@ -109,7 +116,7 @@ class MainActivity : Activity() {
 
     private fun handleBack() {
         when (screen) {
-            "menu" -> finish()
+            "menu", "splash" -> finish()
             // on-brand pause card instead of a system dialog; after the round, back goes to the menu
             "game" -> gameView?.let { if (it.session.engine.over) leaveGame() else it.togglePause() } ?: leaveGame()
             "levels", "howto", "pets" -> showMenu()
@@ -391,7 +398,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------ self-update (GitHub releases, betas included)
 
-    private var updatePill: TextView? = null
+    private var updatePill: View? = null
     private var pendingRelease: Updater.Release? = null
     private var checkedThisRun = false
 
@@ -424,7 +431,6 @@ class MainActivity : Activity() {
 
     private fun showUpdatePill(r: Updater.Release) {
         updatePill?.apply {
-            text = context.getString(R.string.update_available, r.tag)
             contentDescription = "Update available: ${r.tag}. Tap to update."
             visibility = View.VISIBLE
         }
@@ -503,77 +509,170 @@ class MainActivity : Activity() {
         addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
-    private fun showMenu() {
-        screen = "menu"
-        session = null
-        Audio.music(0)
-        Audio.prepare(nextArea + 1) // render the next area's song while the player is on the menu
-        page {
-            val topRow = FrameLayout(context)
-            fun corner(s: String, g: Int, desc: String, act: () -> Unit) = TextView(context).apply {
-                text = s; textSize = 24f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-                contentDescription = desc
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }
-                setOnClickListener { Audio.play(Sfx.CLICK); act() }
-                topRow.addView(this, FrameLayout.LayoutParams((48 * dp).toInt(), (48 * dp).toInt(), g))
+    private fun showMenu() = HomeMenu().show()
+
+    /** Builds the home screen: top bar, your pet on its island, and the Play dock. */
+    private inner class HomeMenu {
+        var area = nextArea
+        /** The area whose unlock is being shown (-1: none). */
+        var revealing = -1
+        lateinit var island: Home.Island
+        lateinit var hero: PetView
+        lateinit var bubble: Home.AreaBubble
+        lateinit var trail: Home.Trail
+        lateinit var petName: Home.Outlined
+        lateinit var prevArrow: View
+        lateinit var nextArrow: View
+
+        fun show() {
+            screen = "menu"
+            session = null
+            Audio.music(0)
+            Audio.prepare(nextArea + 1) // render the next area's song while the player is on the menu
+            gameView?.pause()
+            gameView = null
+
+            val root = FrameLayout(this@MainActivity).apply { background = Home.Backdrop(); clipChildren = false }
+            val column = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                clipChildren = false
+                setPadding(0, px(18), 0, 0)
             }
-            corner("❓", Gravity.START, "How to play") { showHowTo() }
-            corner("⚙", Gravity.END, "Settings") { showSettings() }
-            addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-            // "update available" pill, shown when the daily check finds a newer release
-            updatePill = TextView(context).apply {
-                textSize = 14f; gravity = Gravity.CENTER; setTextColor(Look.DEEP)
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                background = GradientDrawable().apply { cornerRadius = 18 * dp; setColor(Look.MINT); setStroke((2 * dp).toInt(), Look.DEEP) }
-                setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
-                visibility = View.GONE
-                setOnClickListener { Audio.play(Sfx.CLICK); pendingRelease?.let { startUpdate(it) } }
+            val face = topBar(column)
+            val middle = FrameLayout(this@MainActivity).apply { clipChildren = false }
+            column.addView(middle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            stage(middle, face)
+            val bottom = FrameLayout(this@MainActivity).apply { clipChildren = false }
+            column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(210)))
+            bottom(bottom)
+            setContentView(root)
+
+            // first visit after clearing an area: show the next one unlocking
+            val seen = prefs.getInt("seenUnlocked", -1)
+            if (seen != unlocked) prefs.edit().putInt("seenUnlocked", unlocked).apply()
+            if (seen in 0 until unlocked && unlocked < Levels.all.size && !Comfort.reduce) revealUnlock(unlocked)
+        }
+
+        fun px(v: Int) = (v * dp).toInt()
+
+        /** You, your stars, your name and settings; returns the little avatar pet. */
+        fun topBar(column: LinearLayout): PetView {
+            val total = Levels.all.sumOf { stars(it.id) }
+            val top = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(12), 0, px(12), 0)
             }
-            addView(updatePill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL; topMargin = (4 * dp).toInt()
-            })
-            pendingRelease?.let { showUpdatePill(it) }
-            checkUpdates(manual = false)
-
-            label("Pawland", 54f, Look.CREAM, topDp = 0).apply { typeface = Look.script; rotation = -4f }
-
-            // your pet on its ID tag, with ‹ › to flip through pets (tap the pet for the full chooser)
-            val hero = PetView(context).apply {
-                kind = playerChar; tag = Look.SUN
+            column.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(60)))
+            val avatar = FrameLayout(this@MainActivity).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    colors = intArrayOf(0xFF6FB6FF.toInt(), 0xFF2F6FE0.toInt())
+                    setStroke(px(3), Color.WHITE)
+                }
                 contentDescription = "Your pet: ${Characters.names[playerChar]}. Tap to change."
                 setOnClickListener { Audio.play(Sfx.CLICK); showPets() }
             }
-            val name = TextView(context)
-            fun cycle(d: Int) {
-                val k = Math.floorMod(playerChar + d, Characters.emoji.size)
-                prefs.edit().putInt("char", k).apply()
-                hero.kind = k
-                hero.contentDescription = "Your pet: ${Characters.names[k]}. Tap to change."
-                name.text = Characters.names[k]
-                Audio.play(Sfx.PET + k, 0.8f)
-                hero.celebrate()
-            }
-            val heroRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            fun chevron(t: String, desc: String, d: Int) = TextView(context).apply {
-                text = t; textSize = 34f; setTextColor(Look.CREAM); gravity = Gravity.CENTER
+            val face = PetView(this@MainActivity).apply { kind = playerChar; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            avatar.addView(face, FrameLayout.LayoutParams(px(50), px(50), Gravity.CENTER))
+            top.addView(avatar, LinearLayout.LayoutParams(px(54), px(54)))
+            fun pill(icon: String, value: String, desc: String, act: () -> Unit) = FrameLayout(this@MainActivity).apply {
                 contentDescription = desc
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x22FFFFFF) }
-                setOnClickListener { cycle(d) }
+                setOnClickListener { Audio.play(Sfx.CLICK); act() }
+                addView(TextView(context).apply {
+                    text = value; textSize = 17f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                    typeface = Home.chunky; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                    background = GradientDrawable().apply { cornerRadius = 18 * dp; setColor(Home.NAVY) }
+                    setPadding(px(30), 0, px(10), 0)
+                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(34), Gravity.CENTER_VERTICAL).apply { marginStart = px(16) })
+                addView(TextView(context).apply {
+                    text = icon; textSize = 20f; gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        colors = intArrayOf(0xFFFFF08A.toInt(), Home.GOLD, 0xFFF0A500.toInt())
+                        setStroke(px(2), Color.WHITE)
+                    }
+                }, FrameLayout.LayoutParams(px(42), px(42), Gravity.START or Gravity.CENTER_VERTICAL))
             }
-            heroRow.addView(chevron("‹", "Previous pet", -1), LinearLayout.LayoutParams((48 * dp).toInt(), (48 * dp).toInt()))
-            heroRow.addView(
-                hero,
-                LinearLayout.LayoutParams((170 * dp).toInt(), (170 * dp).toInt()).apply {
-                    marginStart = (8 * dp).toInt(); marginEnd = (8 * dp).toInt()
-                },
-            )
-            heroRow.addView(chevron("›", "Next pet", 1), LinearLayout.LayoutParams((48 * dp).toInt(), (48 * dp).toInt()))
-            addView(heroRow, rowParams(topDp = 14, width = ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(name.apply {
-                text = Characters.names[playerChar]; textSize = 18f; setTextColor(Look.CREAM); gravity = Gravity.CENTER
-                typeface = Look.engrave
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            top.addView(pill("⭐", "$total", "$total stars. Open the Pet World.") { showLevels() },
+                LinearLayout.LayoutParams(0, px(48), 1f).apply { marginStart = px(10) })
+            top.addView(pill("🐾", playerName, "Your name: $playerName. Open settings.") { showSettings() },
+                LinearLayout.LayoutParams(0, px(48), 1.4f).apply { marginStart = px(10) })
+            top.addView(TextView(this@MainActivity).apply {
+                text = "⚙"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                contentDescription = "Settings"
+                setShadowLayer(0.01f, 0f, 3 * dp, Home.INK)
+                setOnClickListener { Audio.play(Sfx.CLICK); showSettings() }
+            }, LinearLayout.LayoutParams(px(50), px(50)).apply { marginStart = px(6) })
+
+            return face
+        }
+
+        /** Your pet on a floating chunk of the next area, under its progress bubble. */
+        fun stage(middle: FrameLayout, face: PetView) {
+            // update bubble, floating top right like a notification
+            updatePill = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                visibility = View.GONE
+                setOnClickListener { Audio.play(Sfx.CLICK); pendingRelease?.let { startUpdate(it) } }
+                addView(TextView(context).apply {
+                    text = "⬆️"; textSize = 26f; gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        colors = intArrayOf(0xFF8DF29A.toInt(), 0xFF2DBE6C.toInt())
+                        setStroke(px(3), Color.WHITE)
+                    }
+                }, LinearLayout.LayoutParams(px(62), px(62)))
+                addView(TextView(context).apply {
+                    text = context.getString(R.string.update_badge); textSize = 12f; setTextColor(Home.INK); gravity = Gravity.CENTER
+                    typeface = Home.chunky
+                    background = GradientDrawable().apply { cornerRadius = 10 * dp; setColor(Color.WHITE); setStroke(px(2), Home.INK) }
+                    setPadding(px(8), px(2), px(8), px(2))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = -px(10) })
+            }
+            val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+            middle.addView(updatePill, FrameLayout.LayoutParams(wrap, wrap, Gravity.END or Gravity.TOP).apply { topMargin = px(14); marginEnd = px(14) })
+            pendingRelease?.let { showUpdatePill(it) }
+            checkUpdates(manual = false)
+
+            val stage = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false }
+            middle.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wrap, Gravity.CENTER).apply { topMargin = px(10) })
+            bubble = Home.AreaBubble(this@MainActivity).apply { setOnClickListener { Audio.play(Sfx.CLICK); showLevels() } }
+            stage.addView(bubble)
+
+            // the island sits in a box so the arrows stay put while maps slide past
+            val box = FrameLayout(this@MainActivity).apply { clipChildren = false }
+            island = Home.Island(this@MainActivity).apply { calm = Comfort.reduce }
+            box.addView(island, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            hero = PetView(this@MainActivity).apply {
+                kind = playerChar
+                setOnClickListener { cycle(1, face) }
+            }
+            island.addView(hero, FrameLayout.LayoutParams(px(184), px(184), Gravity.CENTER_HORIZONTAL or Gravity.TOP))
+            fun chevron(t: String, desc: String, d: Int, g: Int) = TextView(this@MainActivity).apply {
+                text = t; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                setPadding(0, 0, 0, px(4))
+                contentDescription = desc
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x44FFFFFF); setStroke(px(2), 0x88FFFFFF.toInt()) }
+                setOnClickListener { Audio.play(Sfx.CLICK); goTo(area + d) }
+                box.addView(this, FrameLayout.LayoutParams(px(44), px(44), g or Gravity.TOP).apply { topMargin = px(130) })
+            }
+            prevArrow = chevron("‹", "Previous area", -1, Gravity.START)
+            nextArrow = chevron("›", "Next area", 1, Gravity.END)
+            stage.addView(box, LinearLayout.LayoutParams(px(350), px(260)).apply { topMargin = -px(4) })
+            petName = Home.Outlined(this@MainActivity, Characters.names[playerChar], 20f)
+            stage.addView(petName, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = px(2) })
+            trail = Home.Trail(this@MainActivity).apply {
+                stars = { this@MainActivity.stars(it) }
+                onPick = { if (it != area) { Audio.play(Sfx.CLICK); goTo(it) } }
+                contentDescription = "Pet World road: ${unlocked.coerceAtMost(Levels.all.size)} of ${Levels.all.size} areas cleared"
+            }
+            stage.addView(trail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = px(6); marginStart = px(18); marginEnd = px(18)
+            })
+            paintArea()
+
             // a gentle wiggle every few seconds says "tap me" (≤1 Hz; off with reduced motion)
             if (!Comfort.reduce) {
                 val wiggle = object : Runnable {
@@ -587,79 +686,181 @@ class MainActivity : Activity() {
                 }
                 hero.postDelayed(wiggle, 2500)
             }
+        }
 
-            // the one big action: straight into your next area
-            val lv = Levels.get(nextArea)
-            val bone = Look.BoneBg(Look.SUN)
-            val play = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                background = bone
-                setPadding(0, 0, 0, (7 * dp).toInt())
-                pressable { bone.pressed = it }
-                setOnClickListener { Audio.play(Sfx.CLICK); startLevel(lv.id) }
+        /** Tap the pet: the next one hops on. */
+        fun cycle(d: Int, face: PetView) {
+            val k = Math.floorMod(playerChar + d, Characters.emoji.size)
+            prefs.edit().putInt("char", k).apply()
+            hero.kind = k
+            face.kind = k
+            Audio.play(Sfx.PET + k, 0.8f)
+            hero.celebrate()
+            paintArea()
+        }
+
+        /** Areas you may play; one that's mid-reveal still counts as locked. */
+        fun isOpen(id: Int) = id <= unlocked && id != revealing
+
+        /** Show [area] everywhere: bubble, island, arrows and the road. */
+        fun paintArea() {
+            val lv = Levels.get(area)
+            val n = Levels.all.size
+            val cleared = unlocked.coerceIn(0, n)
+            val open = isOpen(area)
+            val s = stars(area)
+            bubble.title = lv.name
+            bubble.progress = cleared / n.toFloat()
+            bubble.barText = when {
+                !open -> "Locked"
+                s > 0 -> "★".repeat(s) + "☆".repeat(3 - s)
+                else -> "Area ${area + 1}/$n"
             }
-            play.addView(TextView(context).apply {
-                text = context.getString(R.string.play); textSize = 30f; setTextColor(Look.DEEP); gravity = Gravity.CENTER
-                typeface = Look.engrave
-            })
-            play.addView(TextView(context).apply {
-                text = context.getString(R.string.area_chip, lv.emoji, lv.name); textSize = 13f; setTextColor(Look.DEEP); gravity = Gravity.CENTER
+            bubble.badge = if (open) lv.emoji else "🔒"
+            bubble.contentDescription = "${lv.name}: ${if (open) "area ${area + 1} of $n, $s stars" else "locked"}. $cleared of $n areas cleared."
+            island.level = lv
+            island.locked = if (open) 0f else 1f
+            hero.visibility = if (open) View.VISIBLE else View.INVISIBLE
+            hero.contentDescription = "Your pet: ${Characters.names[playerChar]}. Tap to swap pets."
+            petName.set(if (open) Characters.names[playerChar] else "Clear ${Levels.get(area - 1).name} first")
+            prevArrow.visibility = if (area > 0) View.VISIBLE else View.INVISIBLE
+            nextArrow.visibility = if (area < n - 1) View.VISIBLE else View.INVISIBLE
+            trail.open = if (revealing >= 0) revealing - 1 else unlocked
+            trail.selected = area
+        }
+
+        /** Slide the current island away and the next one in. */
+        fun goTo(id: Int, then: (() -> Unit)? = null) {
+            if (id == area || id !in Levels.all.indices) return
+            val dir = if (id > area) 1 else -1
+            if (Comfort.reduce) { area = id; paintArea(); then?.invoke(); return }
+            Audio.play(Sfx.WHOOSH, 0.4f)
+            val dist = island.width * 1.15f
+            island.animate().cancel()
+            island.animate().translationX(-dir * dist).alpha(0f).setDuration(170).withEndAction {
+                area = id
+                paintArea()
+                island.translationX = dir * dist
+                island.animate().translationX(0f).alpha(1f).setDuration(280).setInterpolator(OvershootInterpolator(1.2f))
+                    .withEndAction { then?.invoke() }.start()
+            }.start()
+        }
+
+        /**
+         * You just cleared an area: start on it, glide along the road to the newly opened one,
+         * then shake its padlock off and let your pet hop on.
+         */
+        fun revealUnlock(fresh: Int) {
+            revealing = fresh
+            area = fresh - 1
+            paintArea()
+            island.postDelayed({
+                goTo(fresh) {
+                    island.postDelayed({
+                        Audio.play(Sfx.GOLD)
+                        island.unlock {
+                            revealing = -1
+                            paintArea()
+                            trail.pop(fresh)
+                            hero.celebrate()
+                            Audio.play(Sfx.STAR)
+                        }
+                    }, 350)
+                }
+            }, 900)
+        }
+
+        /** Difficulty and Pet World panels, the dock, and the big Play ball over them. */
+        fun bottom(bottom: FrameLayout) {
+            val navH = 80
+
+            fun panel(leftSide: Boolean, colors: Pair<Int, Int>, shade: Int, desc: String, act: () -> Unit): LinearLayout {
+                val bg = Home.SidePanel(dp, colors.first, colors.second, shade, leftSide)
+                val w = (resources.displayMetrics.widthPixels * 0.43f).toInt()
+                // centre the content in what shows: between the screen edge and the Play ball (140dp, centred),
+                // and between the sloped top and the dock (the panel's bottom 6dp + the 4dp line are hidden)
+                val ballEdge = resources.displayMetrics.widthPixels / 2 - px(70)
+                val inner = (w - ballEdge + px(8)).coerceAtLeast(px(8))
+                val v = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    background = bg
+                    contentDescription = desc
+                    if (leftSide) setPadding(px(8), px(6), inner, px(16)) else setPadding(inner, px(6), px(8), px(16))
+                    pressable { bg.pressed = it }
+                    setOnClickListener { Audio.play(Sfx.CLICK); act() }
+                }
+                bottom.addView(v, FrameLayout.LayoutParams(w, px(116),
+                    Gravity.BOTTOM or (if (leftSide) Gravity.START else Gravity.END)).apply { bottomMargin = px(navH - 6) })
+                return v
+            }
+            // left: difficulty, tap to cycle
+            val diffEmoji = TextView(this@MainActivity).apply { textSize = 30f; gravity = Gravity.CENTER }
+            val diffName = Home.Outlined(this@MainActivity, "", 18f)
+            val diff = panel(true, Home.ICE to 0xFF7FBFF5.toInt(), Home.ICE_DARK, "") {}
+            fun paintDiff() {
+                diffEmoji.text = Difficulty.current.emoji
+                diffName.set(Difficulty.current.label.uppercase())
+                diff.contentDescription = "Difficulty ${Difficulty.current.label}. Tap to change."
+            }
+            diff.setOnClickListener {
+                val all = Difficulty.values()
+                Difficulty.current = all[(Difficulty.current.ordinal + 1) % all.size]
+                prefs.edit().putString("difficulty", Difficulty.current.name).apply()
+                Audio.play(Sfx.CLICK)
+                paintDiff()
+                diffEmoji.animate().scaleX(1.3f).scaleY(1.3f).setDuration(110)
+                    .withEndAction { diffEmoji.animate().scaleX(1f).scaleY(1f).setDuration(160).start() }.start()
+            }
+            diff.addView(diffEmoji)
+            diff.addView(diffName)
+            diff.addView(TextView(this@MainActivity).apply {
+                text = context.getString(R.string.difficulty); textSize = 12f; setTextColor(Home.INK); gravity = Gravity.CENTER
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             })
-            addView(play, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (96 * dp).toInt()).apply { topMargin = (30 * dp).toInt() })
-            if (!Comfort.reduce) play.breathe(1.03f, 1600)
+            paintDiff()
 
-            // difficulty: three chips, the chosen one filled
-            val diffRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            val chips = ArrayList<TextView>()
-            fun paintChips() {
-                Difficulty.values().forEachIndexed { k, d ->
-                    val on = d == Difficulty.current
-                    chips[k].setTextColor(if (on) Look.DEEP else Look.CREAM)
-                    chips[k].background = GradientDrawable().apply {
-                        cornerRadius = 18 * dp
-                        setColor(if (on) Look.SUN else 0x33FFFFFF)
-                        if (on) setStroke((2 * dp).toInt(), Look.DEEP)
+            // the dock
+            val dock = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFF4F8FF.toInt(), 0xFFD6E6FF.toInt()))
+            }
+            bottom.addView(View(this@MainActivity).apply { setBackgroundColor(0xFF2A5BC8.toInt()) },
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(4), Gravity.BOTTOM).apply { bottomMargin = px(navH) })
+            bottom.addView(dock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(navH), Gravity.BOTTOM))
+            fun dockItem(icon: String, label: String, act: () -> Unit) {
+                dock.addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    contentDescription = label
+                    setOnClickListener { Audio.play(Sfx.CLICK); act() }
+                    addView(TextView(context).apply { text = icon; textSize = 28f; gravity = Gravity.CENTER })
+                    addView(TextView(context).apply {
+                        text = label; textSize = 11f; setTextColor(Home.INK); gravity = Gravity.CENTER
+                        typeface = Home.chunky
+                    })
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
+            dockItem("👫", "Friends") { showFriends() }
+            dock.addView(View(this@MainActivity), LinearLayout.LayoutParams(px(150), ViewGroup.LayoutParams.MATCH_PARENT))
+            dockItem("❓", "How to") { showHowTo() }
+
+            // the one big action: straight into your next area
+            val ball = Home.PlayBall(dp)
+            val play = View(this@MainActivity).apply {
+                background = ball
+                contentDescription = "Play"
+                pressable { ball.pressed = it }
+                setOnClickListener {
+                    Audio.play(Sfx.CLICK)
+                    if (isOpen(area)) startLevel(area)
+                    else if (revealing < 0) {
+                        Audio.play(Sfx.BOOP)
+                        island.shakeLock()
+                        island.postDelayed({ goTo(nextArea) }, 550)
                     }
                 }
             }
-            for (d in Difficulty.values()) {
-                val chip = TextView(context).apply {
-                    text = context.getString(R.string.area_chip, d.emoji, d.label); textSize = 14f; gravity = Gravity.CENTER
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    contentDescription = "Difficulty ${d.label}"
-                    setOnClickListener {
-                        Difficulty.current = d
-                        prefs.edit().putString("difficulty", d.name).apply()
-                        Audio.play(Sfx.CLICK)
-                        paintChips()
-                    }
-                }
-                chips.add(chip)
-                diffRow.addView(chip, LinearLayout.LayoutParams(0, (38 * dp).toInt(), 1f).apply {
-                    marginStart = (4 * dp).toInt(); marginEnd = (4 * dp).toInt()
-                })
-            }
-            paintChips()
-            addView(
-                diffRow,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = (12 * dp).toInt()
-                },
-            )
-
-            val total = Levels.all.sumOf { stars(it.id) }
-            val pair = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            addView(pair, rowParams(6))
-            pair.button("🗺 Pet World  ⭐ $total", Look.SKY, 56) { showLevels() }.apply {
-                textSize = 15f
-                (layoutParams as LinearLayout.LayoutParams).apply { width = 0; weight = 1f; marginEnd = (6 * dp).toInt() }
-            }
-            pair.button("🐾 Friends", Look.MINT, 56) { showFriends() }.apply {
-                textSize = 15f
-                (layoutParams as LinearLayout.LayoutParams).apply { width = 0; weight = 1f; marginStart = (6 * dp).toInt() }
-            }
+            bottom.addView(play, FrameLayout.LayoutParams(px(140), px(140), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(8) })
+            if (!Comfort.reduce) play.breathe(1.04f, 1600)
         }
     }
 

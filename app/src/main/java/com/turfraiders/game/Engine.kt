@@ -238,6 +238,8 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
     var winnerId = 0
     /** Solo Pet World: you complete an area by owning the whole map; there's no clock. */
     var fullCapture = false
+    /** Solo: every rival is out for good, so the rest of the land is yours to finish claiming. */
+    var rivalsCleared = false
     /** Party rounds run against [timeLeft]; solo rounds just count [time] up. */
     var timed = true
     var time = 0f
@@ -361,7 +363,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
     private fun runSpawner(dt: Float) {
         spawnCooldown -= dt
         spawnerT -= dt
-        if (spawnerT > 0f) return
+        if (spawnerT > 0f || rivalsCleared) return // no newcomers once you've seen every rival off
         spawnerT = 2f
         var waiting: Player? = null
         var bots = 0
@@ -564,14 +566,15 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         pruneIslands()
         updateStats()
 
-        // Every rival gone for good (solo): the whole map is yours.
-        if (fullCapture && !over && players.any { it.brain != null } && players.none { it.brain != null && !it.out }) {
-            players.firstOrNull { it.human && it.alive }?.let { me -> sweepRest(me); winnerId = me.id; over = true }
+        // Every rival gone for good (solo): the land is yours to claim, and [CLEAR_GOAL] of it wins.
+        if (fullCapture && !rivalsCleared && players.any { it.brain != null } && players.none { it.brain != null && !it.out }) {
+            rivalsCleared = true
         }
         // Owning (nearly) the whole map completes it: solo only you can, in a party anyone can.
         for (p in players) {
             if (over || !p.alive || (fullCapture && !p.human)) continue
-            if (p.cells >= landCells * COMPLETE) { sweepRest(p); winnerId = p.id; over = true }
+            val goal = if (rivalsCleared && p.human) CLEAR_GOAL else COMPLETE
+            if (p.cells >= landCells * goal) { sweepRest(p); winnerId = p.id; over = true }
         }
         if (players.any { it.human } && players.none { it.human && !it.out }) over = true
     }
@@ -1295,5 +1298,7 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         private const val BALL_AWAY = 5f    // never drop a ball right next to a pet
         /** Owning this share of the land counts as the whole map (the rest is swept up). */
         const val COMPLETE = 0.99f
+        /** With every rival out, owning this share wins (then the rest is swept up). */
+        const val CLEAR_GOAL = 0.95f
     }
 }
