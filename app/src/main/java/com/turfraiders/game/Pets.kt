@@ -612,6 +612,9 @@ class PetView(ctx: Context) : android.view.View(ctx) {
     private var jumpStart = -1L
     private var shakeStart = -1L
     private val notes = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val cheek = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bootyPath = Path()
+    private val cheekPath = Path()
 
     fun celebrate() { shakeStart = -1; jumpStart = android.os.SystemClock.uptimeMillis(); invalidate() }
 
@@ -665,7 +668,48 @@ class PetView(ctx: Context) : android.view.View(ctx) {
             }
         }
         painter.draw(c, kind, w / 2, foot, sz, accent, hx, hy, 0f, 0f, time, shadow = true, jump = jump, dance = dance)
+        if (shakeStart > 0 && hy < -0.2f) drawBooty(c, w / 2, foot, sz, (-hy - 0.2f) / 0.8f, now)
         c.restore()
         if (isShown) postInvalidateOnAnimation()
+    }
+
+    /**
+     * The cartoon booty seen from behind: two round cheeks in the pet's fur that puff up as it
+     * turns away ([back] 0..1) and jiggle in turn with the wiggle.
+     */
+    private fun drawBooty(c: Canvas, cx: Float, foot: Float, sz: Float, back: Float, now: Long) {
+        val k = Math.floorMod(kind, Species.fur.size)
+        val fur = Species.fur[k]
+        val p = ((now - shakeStart) / SHAKE_MS - 0.18f) / 0.64f
+        val swell = back * (1f + 0.35f * sin(p.coerceIn(0f, 1f) * Math.PI.toFloat())) // bigger mid-shake
+        val jig = sin(p.coerceIn(0f, 1f) * Math.PI.toFloat() * 6) * 0.12f
+        val r = sz * 0.2f * swell
+        val y = foot - sz * 0.26f
+        val f = if (fur == 0xFFFFFFFF.toInt() || fur == 0xFFFFF7FA.toInt()) 0.62f else 0.55f
+        val ink = android.graphics.Color.rgb(
+            (android.graphics.Color.red(fur) * f).toInt(), (android.graphics.Color.green(fur) * f).toInt(), (android.graphics.Color.blue(fur) * f).toInt(),
+        )
+        // both cheeks as one shape, so the outline runs round the outside only
+        bootyPath.reset()
+        for (side in intArrayOf(-1, 1)) {
+            cheekPath.reset()
+            cheekPath.addCircle(cx + side * r * 0.78f, y, r * (1f + side * jig), Path.Direction.CW)
+            bootyPath.op(cheekPath, Path.Op.UNION)
+        }
+        cheek.style = Paint.Style.FILL
+        cheek.color = fur
+        c.drawPath(bootyPath, cheek)
+        cheek.color = 0x55FFFFFF // a little shine on each cheek
+        for (side in intArrayOf(-1, 1)) {
+            val rr = r * (1f + side * jig)
+            c.drawCircle(cx + side * r * 0.78f - rr * 0.3f, y - rr * 0.35f, rr * 0.28f, cheek)
+        }
+        cheek.style = Paint.Style.STROKE
+        cheek.strokeWidth = sz * 0.035f
+        cheek.strokeCap = Paint.Cap.ROUND
+        cheek.color = ink
+        c.drawPath(bootyPath, cheek)
+        c.drawLine(cx, y - r * 0.45f, cx, y + r * 0.7f, cheek) // the crease
+        cheek.style = Paint.Style.FILL
     }
 }
