@@ -214,7 +214,7 @@ fun wrapAngle(a: Float): Float {
 /** Name forms so a player called "You" reads naturally ("Max caught you"). */
 val Player.isYou get() = name == "You"
 fun Player.obj() = if (isYou) "you" else name
-fun Player.poss() = if (isYou) "your" else "${name}'s"
+fun Player.poss() = if (isYou) "your" else "$name's"
 fun Player.their() = if (isYou) "your" else "their"
 
 private val NX = intArrayOf(0, 1, -1, 0, 0)
@@ -535,8 +535,11 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
             }
             // edge glide: speed eases up toward the max while riding a rail, eases off after leaving it
             val maxGlide = if (p.brain == null) Rules.GLIDE_HUMAN else Rules.GLIDE_BOT
-            p.glide = if (p.railLoop >= 0) p.glide + (maxGlide - p.glide) * (1f - exp(-dt / Rules.GLIDE_TAU))
-                else max(1f, p.glide - (maxGlide - 1f) / Rules.GLIDE_RAMP * dt)
+            p.glide = if (p.railLoop >= 0) {
+                p.glide + (maxGlide - p.glide) * (1f - exp(-dt / Rules.GLIDE_TAU))
+            } else {
+                max(1f, p.glide - (maxGlide - 1f) / Rules.GLIDE_RAMP * dt)
+            }
             val dist = Rules.SPEED * dt * p.glide * (if (p.zoom > 0f) Rules.ZOOM else 1f) * when {
                 p.brain != null -> level.botSpeed
                 p.boost -> Rules.BOOST
@@ -914,8 +917,10 @@ class Engine(val level: Level, seed: Long = System.nanoTime()) {
         addFx(FxType.BUMP, mx, my, human.id, if (human === p) q.id else p.id)
     }
 
-    /** Knocks [p] out. With [inherit], the catcher takes over the yard [p] loses. */
-    /** [whole]: the catcher takes ALL of [p]'s land (surrounded), even where lives would keep half. */
+    /**
+     * Knocks [p] out. With [inherit], the catcher takes over the yard [p] loses.
+     * With [whole], the catcher takes ALL of [p]'s land (surrounded), even where lives would keep half.
+     */
     fun ko(p: Player, killer: Player?, msg: String, inherit: Boolean = false, whole: Boolean = false) {
         if (!p.alive) return
         p.alive = false

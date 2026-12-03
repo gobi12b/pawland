@@ -4,11 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
-import android.graphics.Matrix
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -247,7 +247,6 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     private var barTo = 0f
     private var barT = 1f
     private var barFlash = 0f
-
 
     // Results
     private var cardWait = -1f
@@ -526,8 +525,11 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             } else {
                 val px0 = prevX[p.id]
                 val py0 = prevY[p.id]
-                if (!p.renderInit || abs(p.x - px0) + abs(p.y - py0) > 2f) { p.rx = p.x; p.ry = p.y; p.renderInit = true }
-                else { p.rx = px0 + (p.x - px0) * alpha; p.ry = py0 + (p.y - py0) * alpha }
+                if (!p.renderInit || abs(p.x - px0) + abs(p.y - py0) > 2f) {
+                    p.rx = p.x; p.ry = p.y; p.renderInit = true
+                } else {
+                    p.rx = px0 + (p.x - px0) * alpha; p.ry = py0 + (p.y - py0) * alpha
+                }
             }
         }
         bounceT += dt
@@ -1496,8 +1498,11 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             }
         }
         threatShownT += dt
-        if (!threatShown && threatD < 4f) { threatShown = true; threatShownT = 0f }
-        else if (threatShown && threatD > 4.6f && threatShownT > 0.5f) threatShown = false
+        if (!threatShown && threatD < 4f) {
+            threatShown = true; threatShownT = 0f
+        } else if (threatShown && threatD > 4.6f && threatShownT > 0.5f) {
+            threatShown = false
+        }
         if (threatD < 2.5f) {
             if (!inDanger) haptic(HapticFeedbackConstants.CLOCK_TICK) // one tick as danger starts, not a buzz
             inDanger = true
@@ -2133,7 +2138,6 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     // ---------------------------------------------------------------- result cards
 
-    /** Dims the game, then slides/scales the card in. Call [endCard] after drawing its contents. */
     /**
      * A big cream pet tag hanging on a string: dims the game, then swings the
      * tag in. Call [endCard] after drawing its contents.
@@ -2176,7 +2180,6 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     private fun rowAlpha(k: Int) = ((cardT - 0.12f - k * 0.06f) / 0.15f).coerceIn(0f, 1f)
 
-    /** Secondary actions on the left (outline), the primary on the right (filled, pulsing). */
     /** Secondary actions on the left (outlined), the primary on the right (enamel slab, gently pulsing). */
     private fun cardButtons(c: Canvas, r: RectF, labels: List<Pair<String, String>>) {
         val bh = 56 * dp
@@ -2244,8 +2247,12 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         engraved(c, "PAUSED", vw / 2, r.top + 80 * dp, 38 * dp)
         body(c, if (party) "The party keeps playing while you're here." else "${level.emoji} ${level.name}", r.top + 112 * dp, 14f)
         if (party) body(c, "Tap Resume to jump back in.", r.top + 136 * dp, 13f, 0xFF3E7F75.toInt())
-        cardButtons(c, r, if (party) listOf("Leave" to "menu", "Resume" to "resume")
-            else listOf("Menu" to "menu", "Restart" to "retry", "Resume" to "resume"))
+        val buttons = if (party) {
+            listOf("Leave" to "menu", "Resume" to "resume")
+        } else {
+            listOf("Menu" to "menu", "Restart" to "retry", "Resume" to "resume")
+        }
+        cardButtons(c, r, buttons)
         endCard(c)
     }
 
@@ -2345,7 +2352,11 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 text.textSize = 42 * dp * s
                 text.color = if (earned) Look.SUN else 0x330B4A42
                 val x = vw / 2 + (k - 1) * 48 * dp
-                if (earned) { outline.textSize = text.textSize; outline.textAlign = Paint.Align.CENTER; outline.strokeWidth = 3 * dp; outline.typeface = boldFace; c.drawText("★", x, sy, outline) }
+                if (earned) {
+                    outline.textSize = text.textSize; outline.textAlign = Paint.Align.CENTER
+                    outline.strokeWidth = 3 * dp; outline.typeface = boldFace
+                    c.drawText("★", x, sy, outline)
+                }
                 c.drawText("★", x, sy, text)
             }
         }
@@ -2367,7 +2378,12 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 c.drawText(labels[k], sx, y + 38 * dp, text)
             }
         }
-        cardButtons(c, r, if (won && level.id < Levels.all.size - 1) listOf("Menu" to "menu", "Next area" to "next") else listOf("Menu" to "menu", "Try again" to "retry"))
+        val buttons = if (won && level.id < Levels.all.size - 1) {
+            listOf("Menu" to "menu", "Next area" to "next")
+        } else {
+            listOf("Menu" to "menu", "Try again" to "retry")
+        }
+        cardButtons(c, r, buttons)
         endCard(c)
     }
 
