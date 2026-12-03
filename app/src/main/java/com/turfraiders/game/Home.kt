@@ -607,5 +607,228 @@ object Home {
         }
     }
 
+    /**
+     * Launch splash: the gang crowds in for a group selfie. Foxy holds up the stick, Chick sits
+     * on Panda's head, Froggy sneaks bunny ears behind Puppy and Piggy photobombs from the
+     * side. "3, 2, 1, Cheese!", one soft flash, and the shot drops into a polaroid captioned
+     * "Pawland". Then [done] runs (a tap skips ahead). Reduce motion keeps the skit but drops
+     * the falls, slides, tilt and flash: everyone simply pops into place.
+     */
+    class Splash(ctx: Context, private val done: () -> Unit) : View(ctx) {
+        private val dp = ctx.resources.displayMetrics.density
+        private val sky = Backdrop()
+        private val painter = PetPainter()
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = chunky; textAlign = Paint.Align.CENTER; strokeJoin = Paint.Join.ROUND }
+        private val t0 = SystemClock.uptimeMillis()
+        private val calm = Comfort.reduce
+        private var finished = false
+        private var beat = 0 // sounds already played: ticks, shutter
+        private val tail = Path()
+
+        /** (kind, x share, foot y share, size share of width), back to front. */
+        private val cast = arrayOf(
+            floatArrayOf(4f, 0.2f, 0.6f, 0.25f), // Panda (Chick rides on top)
+            floatArrayOf(1f, 0.5f, 0.58f, 0.24f), // Kitty
+            floatArrayOf(7f, 0.8f, 0.6f, 0.24f), // Froggy (does the bunny ears)
+            floatArrayOf(0f, 0.18f, 0.83f, 0.28f), // Bunny
+            floatArrayOf(3f, 0.5f, 0.86f, 0.3f), // Foxy (holds the selfie stick)
+            floatArrayOf(2f, 0.82f, 0.83f, 0.28f), // Puppy
+        )
+
+        private fun finish() {
+            if (finished) return
+            finished = true
+            post(done)
+        }
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) finish()
+            return true
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = sky.setBounds(0, 0, w, h)
+
+        /** Falls in from above and settles with a small bounce; 1 = still up high, 0 = landed. */
+        private fun drop(p: Float): Float = when {
+            p <= 0f -> 1f
+            calm -> 0f
+            p < 0.6f -> 1f - (p / 0.6f) * (p / 0.6f)
+            p < 1f -> { val q = (p - 0.8f) / 0.2f; 0.08f * (1f - q * q) }
+            else -> 0f
+        }
+
+        private fun ease(v: Float): Float {
+            val x = v.coerceIn(0f, 1f)
+            return if (calm) (if (x > 0f) 1f else 0f) else x * x * (3 - 2 * x)
+        }
+
+        private fun sound(n: Int, sfx: Int, vol: Float) { if (beat < n) { beat = n; Audio.play(sfx, vol) } }
+
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val t = (SystemClock.uptimeMillis() - t0) / 1000f
+            // polaroid: the photo shrinks and tilts into a white frame once the shutter goes
+            val k = ease((t - 2.45f) / 0.5f)
+            sky.draw(c)
+            if (k > 0f) { fill.color = ((k * 90).toInt() shl 24) or 0x0B1F5C; c.drawRect(0f, 0f, w, h, fill) }
+
+            val photoTop = h * 0.2f
+            val photoBot = h * 0.92f
+            c.save()
+            val sc = 1f - 0.26f * k
+            c.translate(w / 2, h * 0.5f - h * 0.06f * k)
+            c.rotate(-4f * k)
+            c.scale(sc, sc)
+            c.translate(-w / 2, -h * 0.5f)
+            if (k > 0f) {
+                // the white card with a deeper caption strip, then the photo inside it
+                val m = 14 * dp
+                fill.color = ((k * 60).toInt() shl 24) or 0x000000
+                c.drawRect(-m + 8 * dp, photoTop - m + 10 * dp, w + m + 8 * dp, photoBot + h * 0.13f + 10 * dp, fill)
+                fill.color = ((k * 255).toInt() shl 24) or 0xFFFDF6
+                c.drawRect(-m, photoTop - m, w + m, photoBot + h * 0.13f, fill)
+                c.save()
+                c.clipRect(0f, photoTop, w, photoBot)
+                sky.draw(c)
+            }
+            scene(c, w, h, t)
+            if (k > 0f) {
+                c.restore()
+                text.style = Paint.Style.FILL
+                text.textSize = 54 * dp
+                text.color = ((k * 255).toInt() shl 24) or 0x16307A
+                c.drawText("Pawland", w / 2, photoBot + h * 0.085f, text)
+            }
+            c.restore()
+
+            // one soft flash on the shutter (no strobing; skipped with reduced motion)
+            val fl = t - 2.3f
+            if (!calm && fl in 0f..0.35f) {
+                fill.color = (((1f - fl / 0.35f) * 150).toInt() shl 24) or 0xFFFFFF
+                c.drawRect(0f, 0f, w, h, fill)
+            }
+            if (t > 4.2f) finish()
+            if (!finished) postInvalidateOnAnimation()
+        }
+
+        private fun scene(c: Canvas, w: Float, h: Float, t: Float) {
+            val lean = ease((t - 1.3f) / 0.4f) // everyone squeezes in for the shot
+            val mood = if (t > 1.9f) Species.MOOD_HAPPY else Species.MOOD_NORMAL
+            var landed = 0
+            fun foot(i: Int): Float {
+                val p = cast[i]
+                val start = 0.15f + i * 0.12f
+                val prog = (t - start) / 0.55f
+                if (prog >= 0.6f) landed++
+                if (calm && prog <= 0f) return Float.NaN // not here yet
+                return h * p[2] - drop(prog) * h * 0.6f
+            }
+            fun xOf(i: Int) = w * (cast[i][1] + (0.5f - cast[i][1]) * 0.1f * lean)
+            fun pet(i: Int, fy: Float, kind: Int = cast[i][0].toInt(), s: Float = w * cast[i][3]) {
+                if (fy.isNaN()) return
+                val x = xOf(i)
+                painter.draw(c, kind, x, fy, s, PET_COLORS[kind], (0.5f - cast[i][1]) * 0.6f, 1f, 0f, 0f, t, mood, shadow = fy > h * 0.3f)
+            }
+
+            // back row; Chick rides on Panda's head
+            val panda = foot(0)
+            pet(0, panda)
+            val chickT = (t - 0.95f) / 0.5f
+            if (chickT > 0f) pet(0, panda - w * cast[0][3] * 1.2f - drop(chickT) * h * 0.4f, Species.CHICK, w * 0.13f)
+            pet(1, foot(1))
+            val frog = foot(2)
+            pet(2, frog)
+
+            // front row
+            val bunny = foot(3)
+            pet(3, bunny)
+            val fox = foot(4)
+            val puppy = foot(5)
+            // the selfie stick, raised from Foxy's paw once everyone's down
+            val raise = ease((t - 1.05f) / 0.35f)
+            if (raise > 0f) {
+                val bx = xOf(4) + w * 0.06f
+                val by = fox - w * cast[4][3] * 0.6f
+                val tx = bx + w * 0.2f
+                val ty = by - (by - h * 0.24f) * raise
+                val ph = w * 0.05f
+                fill.style = Paint.Style.STROKE; fill.strokeCap = Paint.Cap.ROUND
+                fill.strokeWidth = ph * 0.22f; fill.color = 0xFF2A2F45.toInt()
+                c.drawLine(bx, by, tx, ty, fill)
+                fill.style = Paint.Style.FILL
+                fill.color = 0xFF2A2F45.toInt()
+                c.drawRoundRect(tx - ph, ty - ph * 1.9f, tx + ph, ty + ph * 0.3f, ph * 0.3f, ph * 0.3f, fill)
+                fill.color = 0xFF4A5070.toInt()
+                c.drawCircle(tx - ph * 0.45f, ty - ph * 1.35f, ph * 0.26f, fill)
+                fill.color = 0xFF9FD8FF.toInt()
+                c.drawCircle(tx - ph * 0.45f, ty - ph * 1.35f, ph * 0.12f, fill)
+            }
+            pet(4, fox)
+            // Froggy's sneaky bunny ears, poking up behind Puppy's head
+            val ears = ease((t - 1.5f) / 0.3f)
+            if (ears > 0f && landed >= 6) {
+                val hx = xOf(5) - w * 0.01f
+                val ps = w * cast[5][3]
+                val top = puppy - ps * 1.15f
+                val len = ps * 0.5f * ears
+                val spread = ps * 0.16f
+                fill.style = Paint.Style.STROKE; fill.strokeCap = Paint.Cap.ROUND; fill.strokeWidth = ps * 0.13f
+                fill.color = 0xFF2F8A3A.toInt()
+                c.drawLine(hx, top, hx - spread, top - len, fill)
+                c.drawLine(hx, top, hx + spread, top - len, fill)
+                fill.strokeWidth = ps * 0.08f; fill.color = Species.fur[Species.FROG]
+                c.drawLine(hx, top, hx - spread, top - len, fill)
+                c.drawLine(hx, top, hx + spread, top - len, fill)
+                fill.style = Paint.Style.FILL
+            }
+            pet(5, puppy)
+
+            // Piggy photobombs, sliding in tilted from the edge
+            val bomb = ease((t - 1.75f) / 0.3f)
+            if (bomb > 0f) {
+                c.save()
+                val px = w * (1.2f - 0.25f * bomb)
+                val py = h * 0.99f
+                c.rotate(-22f, px, py)
+                painter.draw(c, Species.PIGGY, px, py, w * 0.26f, PET_COLORS[Species.PIGGY], -0.8f, 1f, 0f, 0f, t, Species.MOOD_HAPPY, shadow = false)
+                c.restore()
+            }
+
+            // Foxy calls the countdown
+            val say = when {
+                t < 1.4f -> ""
+                t < 1.7f -> "3"
+                t < 2.0f -> "2"
+                t < 2.3f -> "1"
+                t < 2.6f -> "Cheese!"
+                else -> ""
+            }
+            when (say) {
+                "3" -> sound(1, Sfx.COUNTDOWN, 0.5f)
+                "2" -> sound(2, Sfx.COUNTDOWN, 0.5f)
+                "1" -> sound(3, Sfx.COUNTDOWN, 0.5f)
+                "Cheese!" -> sound(4, Sfx.CAPTURE, 0.8f)
+            }
+            if (say.isNotEmpty()) bubble(c, xOf(4) - w * 0.2f, fox - w * cast[4][3] * 1.3f, say)
+        }
+
+        private fun bubble(c: Canvas, x: Float, y: Float, s: String) {
+            text.textSize = 26 * dp
+            val bw = text.measureText(s) + 30 * dp
+            fill.style = Paint.Style.FILL
+            fill.color = 0xFFFFFFFF.toInt()
+            c.drawRoundRect(x - bw / 2, y - 26 * dp, x + bw / 2, y + 16 * dp, 21 * dp, 21 * dp, fill)
+            tail.reset()
+            tail.moveTo(x + bw * 0.15f, y + 12 * dp); tail.lineTo(x + bw * 0.4f, y + 30 * dp); tail.lineTo(x + bw * 0.3f, y + 10 * dp); tail.close()
+            c.drawPath(tail, fill)
+            text.style = Paint.Style.FILL
+            text.color = INK
+            c.drawText(s, x, y + 4 * dp, text)
+        }
+    }
+
     private fun abs(v: Float) = kotlin.math.abs(v)
 }

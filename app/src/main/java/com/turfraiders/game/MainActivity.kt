@@ -99,8 +99,15 @@ class MainActivity : Activity() {
         Comfort.load(this)
         Bot.log = { android.util.Log.d("PawlandAI", it) }
         applyRefreshRate()
-        // first launch: the photosensitivity warning comes first, then straight into the tutorial
-        if (!prefs.getBoolean("pseWarningAck", false)) showPseWarning { firstScreen() } else firstScreen()
+        // the pets say hello; then on first launch the photosensitivity warning, then the tutorial
+        screen = "splash"
+        setContentView(
+            Home.Splash(this) {
+                if (screen == "splash") {
+                    if (!prefs.getBoolean("pseWarningAck", false)) showPseWarning { firstScreen() } else firstScreen()
+                }
+            },
+        )
         hideSystemBars()
     }
 
@@ -109,7 +116,7 @@ class MainActivity : Activity() {
 
     private fun handleBack() {
         when (screen) {
-            "menu" -> finish()
+            "menu", "splash" -> finish()
             // on-brand pause card instead of a system dialog; after the round, back goes to the menu
             "game" -> gameView?.let { if (it.session.engine.over) leaveGame() else it.togglePause() } ?: leaveGame()
             "levels", "howto", "pets" -> showMenu()
@@ -383,7 +390,8 @@ class MainActivity : Activity() {
         row.addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(small("+", plus), LinearLayout.LayoutParams(sz, sz))
         refresh()
-        addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() })
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        addView(row, lp.apply { topMargin = (12 * dp).toInt() })
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
