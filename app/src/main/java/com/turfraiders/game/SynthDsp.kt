@@ -66,7 +66,10 @@ internal object Osc {
         if (fr < 0f) fr += 1f
         val x = fr * N
         val i = min(x.toInt(), N - 1)
-        return table[i] + (table[i + 1] - table[i]) * (x - i)
+        val a = table[i]
+        val slope = table[i + 1] - a
+        val f = x - i
+        return a + slope * f
     }
 }
 

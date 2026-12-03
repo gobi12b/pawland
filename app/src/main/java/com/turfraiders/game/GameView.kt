@@ -1508,11 +1508,16 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     /** Adaptive music: drive layer while you're out on a trail, muffle + heartbeat in danger, wind while gliding. */
     private fun updateAudioLayers(e: Engine, me: Player?) {
-        val live = me != null && me.alive && !e.over && !paused && e.startDelay <= 0f
-        Audio.trailing = live && me?.trailing == true
-        Audio.danger = live && inDanger
-        val glide = me?.glide ?: 1f
-        Audio.glide(if (live && glide > 1.3f) ((glide - 1.3f) / (Rules.GLIDE_HUMAN - 1.3f)).coerceIn(0.15f, 1f) else 0f)
+        if (me == null || !me.alive || e.over || paused || e.startDelay > 0f) {
+            Audio.trailing = false
+            Audio.danger = false
+            Audio.glide(0f)
+            return
+        }
+        Audio.trailing = me.trailing
+        Audio.danger = inDanger
+        val glide = me.glide
+        Audio.glide(if (glide > 1.3f) ((glide - 1.3f) / (Rules.GLIDE_HUMAN - 1.3f)).coerceIn(0.15f, 1f) else 0f)
     }
 
     private fun drawThreatMarks(c: Canvas, e: Engine, me: Player?) {

@@ -223,7 +223,8 @@ private class Arranger(val s: Song, val g: Grid, val notes: Notes) {
     fun lead(b: Buf, mel: Melody) {
         for (i in mel.note.indices) {
             val m = mel.note[i]
-            if (m >= 0) note(b, s.lead, g.t(i / 8, (i % 8) * 2), m, mel.len[i] * g.step * 2f, 0.13f)
+            val eighth = i % 8 // melody is in 8ths; the grid is in 16ths
+            if (m >= 0) note(b, s.lead, g.t(i / 8, eighth * 2), m, mel.len[i] * g.step * 2f, 0.13f)
         }
     }
 
@@ -314,8 +315,9 @@ private class Composer(val s: Song, val rng: Random) {
             }
             val mo = motifs[if (section == 2) 1 else 0]
             val shift = if (section == 1 && inPhrase in 2..3) 1 else 0
+            val half = inPhrase % 2 // motif is 16 steps: even bars use the first half, odd bars the second
             for (i in 0 until 8) {
-                val j = (inPhrase % 2) * 8 + i
+                val j = half * 8 + i
                 if (!mo.hit[j]) continue
                 val target = stepScale(cur, mo.step[j] + (if (i == 0) shift else 0), lo, hi)
                 cur = if (i % 4 == 0) nearest(chordTones, target) else nearest(tones(lo, hi, s.root, PENTA), target)
