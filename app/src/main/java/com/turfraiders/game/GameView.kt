@@ -1088,14 +1088,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         for (p in e.players) {
             val tl = trails.getOrPut(p.id) { FloatList() }
             if (!p.alive || !p.trailing) { tl.clear(); continue }
-            if (p.reversing) {
-                // rewinding: the line shrinks back toward the yard instead of growing a second one
-                while (tl.n >= 4) {
-                    val lx = tl.d[tl.n - 2]; val ly = tl.d[tl.n - 1]
-                    val bx = tl.d[tl.n - 4]; val by = tl.d[tl.n - 3]
-                    if (hypot(p.rx - bx, p.ry - by) <= hypot(lx - bx, ly - by) + 0.02f) tl.n -= 2 else break
-                }
-            } else if (tl.n < 2 || hypot(tl.d[tl.n - 2] - p.rx, tl.d[tl.n - 1] - p.ry) > 0.18f) tl.add(p.rx, p.ry)
+            if (tl.n < 2 || hypot(tl.d[tl.n - 2] - p.rx, tl.d[tl.n - 1] - p.ry) > 0.18f) tl.add(p.rx, p.ry)
         }
         // trails are slightly see-through; one layer so overlapping strokes don't double up
         c.saveLayerAlpha(0f, 0f, vw, vh, 0xB3)

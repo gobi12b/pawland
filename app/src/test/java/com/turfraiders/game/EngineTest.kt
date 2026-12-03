@@ -622,37 +622,40 @@ class EngineTest {
     }
 
     @Test
-    fun reversingRewindsTheSameLine() {
+    fun reversingKeepsTheTrail() {
         val (e, me, farX) = outAndBack()
+        val laid = me.trailCells.size
         me.target = Math.PI.toFloat()
-        var last = me.trailCells.size
-        repeat(36) {                                // 0.3 s back west along the trail
+        repeat(36) {                                // 0.3 s back west over the same line
             e.update(1f / 120f)
-            assertTrue(me.reversing)
-            assertTrue(me.trailCells.size <= last)
-            last = me.trailCells.size
+            assertTrue(me.alive)                    // your own trail never catches you
+            assertTrue(me.trailCells.size >= laid)  // nothing is erased
         }
         assertTrue(me.x < farX)
-        // nothing left ahead of the head: the line shrank, there is no second line
-        for (k in 0 until me.trailCells.size) {
-            val c = me.trailCells[k]
-            assertTrue((c % e.gw + 0.5f) / e.res <= me.x + Rules.TRAIL_R + 0.3f)
-        }
-        assertTrue(e.counts[1] > 0 && me.captures == 0) // rewinding is never a capture
+        assertTrue(me.trailing)
+        for (k in 0 until laid) assertEquals(1, e.trail[me.trailCells[k]].toInt())
     }
 
     @Test
-    fun steeringOffTheTrailLeavesTheRewind() {
-        val (e, me, _) = outAndBack()
-        me.target = Math.PI.toFloat()
-        repeat(12) { e.update(1f / 120f) }
-        assertTrue(me.reversing)
-        me.target = Math.PI.toFloat() / 2 // turn 90° away from the line
-        e.update(1f / 120f)
-        assertTrue(!me.reversing)
-        val y0 = me.y
-        repeat(30) { e.update(1f / 120f) }
-        assertTrue(me.y > y0 + 0.2f)       // moving freely the new way
+    fun cutYardKeepsOnlyItsBiggestPiece() {
+        val e = Engine(boxLevel(), 17)
+        val a = e.addPlayer(1, "A", PALETTE[0], 0)
+        val b = e.addPlayer(2, "B", PALETTE[1], 1)
+        e.start()
+        for (i in e.mask.indices) e.setOwner(i, 0)
+        yard(e, a, 20f, 20f, 8f)
+        yard(e, b, 5f, 35f)
+        // B cuts a vertical band through A's yard, off-centre: A is left in two pieces
+        for (i in e.mask.indices) {
+            val x = (i % e.gw + 0.5f) / e.res
+            if (e.owner[i].toInt() == 1 && x in 24f..25f) e.setOwner(i, 2)
+        }
+        e.pruneIslands()
+        for (i in e.mask.indices) {
+            val x = (i % e.gw + 0.5f) / e.res
+            if (e.owner[i].toInt() == 1) assertTrue(x < 24f)   // the small east sliver is gone
+        }
+        assertTrue(e.counts[1] > 0)
     }
 
     // ---------------------------------------------------------------- smarter rivals
