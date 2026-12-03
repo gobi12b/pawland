@@ -61,6 +61,11 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: scripts/ci/check-session-metadata.sh
 
+      - name: Conventional Commits
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: scripts/ci/check-conventional-commits.sh
+
       - uses: actions/cache@v6
         with:
           path: ${{ env.TOOLS_DIR }}

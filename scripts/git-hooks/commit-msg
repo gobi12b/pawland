@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Strip AI session metadata (Claude-Session trailers, claude.ai session links)
-# from commit messages. Enable with: git config core.hooksPath scripts/git-hooks
+# 1. Strip AI session metadata (Claude-Session trailers, claude.ai session links).
+# 2. Enforce Conventional Commits (scripts/ci/check-conventional-commits.sh).
+# Enable with: git config core.hooksPath scripts/git-hooks
 set -euo pipefail
 msg_file=$1
 sed -i -E '/^Claude-Session:/Id; /claude\.ai\/code\/session_/d; /session_[0-9A-Za-z]{16,}/d' "$msg_file"
 # collapse trailing blank lines left behind
 sed -i -e ':a' -e '/^\n*$/{$d;N;ba' -e '}' "$msg_file"
+exec "$(git rev-parse --show-toplevel)/scripts/ci/check-conventional-commits.sh" --file "$msg_file"

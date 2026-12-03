@@ -103,6 +103,13 @@ Gradle as `SIGNING_STORE_FILE` etc. Secrets are not used for pull-request builds
 * `gradle/actions/wrapper-validation` – the committed `gradle-wrapper.jar` is an official one.
 * `scripts/ci/check-forbidden-files.sh` – no keystores (`*.jks`, `*.p12`, …), `local.properties`,
   `.env`, `google-services.json`, … are tracked.
+* `scripts/ci/check-session-metadata.sh` – no AI session trailers/links in commits or the PR body.
+* `scripts/ci/check-conventional-commits.sh` – every non-merge commit in the push/PR has a
+  [Conventional Commits](https://www.conventionalcommits.org/) header
+  (`<type>(<scope>)!: <description>`, ≤ 72 chars; types `feat fix docs style refactor perf
+  test build ci chore revert`). Commits up to `3353eea` are exempt. The same script runs
+  locally from the `commit-msg` hook (`git config core.hooksPath scripts/git-hooks`);
+  `git config commit.template .gitmessage` pre-fills the format.
 * **gitleaks** over the full git history (SARIF → code scanning).
 
 Together with GitHub **secret scanning + push protection** (enabled on the repository),
