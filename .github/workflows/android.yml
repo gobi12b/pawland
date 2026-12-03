@@ -55,6 +55,12 @@ jobs:
       - name: No credential files committed
         run: scripts/ci/check-forbidden-files.sh
 
+      - name: No AI session metadata in commits / PR body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BEFORE: ${{ github.event.before }}
+        run: scripts/ci/check-session-metadata.sh
+
       - uses: actions/cache@v6
         with:
           path: ${{ env.TOOLS_DIR }}
