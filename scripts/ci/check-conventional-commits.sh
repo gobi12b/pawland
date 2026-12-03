@@ -14,7 +14,7 @@ set -euo pipefail
 TYPES='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
 HEADER_RE="^(${TYPES})(\([a-z0-9._/-]+\))?!?: [^ ](.*[^.])?$"
 MAX_HEADER=72
-SINCE=${CC_SINCE-3353eea} # last commit before Conventional Commits were enforced
+SINCE=${CC_SINCE-3a6efd7} # main when Conventional Commits were enforced
 
 # lint_header <header> -> prints a reason and returns 1 when invalid
 lint_header() {

@@ -49,7 +49,13 @@ Co-Authored-By: Claude …
 
 ## Workflow
 
-- Work on `dev`; ship via PR `dev` → `main` (protected: validate, static-analysis, lint, test, build).
+- Branch from `main` into a feature branch named `<type>/<topic>` (`feat/…`, `fix/…`, `ci/…`,
+  same types as commits). Never commit to `main` directly, and don't use a long-lived `dev`.
+- Ship via PR feature branch → `main` with a Conventional Commit title (protected:
+  validate, static-analysis, lint, test, build; `validate` rejects other branch names/titles).
 - Before pushing run `scripts/ci/check-local.sh --all`.
-- Release = tag `vX.Y.Z` on `main`; CI builds, signs and publishes the GitHub Release (see `docs/CI.md`).
+- Releases are automatic: each merge to `main` is tagged with the next semver from the
+  Conventional Commits (`scripts/ci/next-version.sh`), and the tag's run publishes the
+  GitHub Release. Don't push final `vX.Y.Z` tags by hand; choose commit types carefully,
+  since they decide the bump (see `docs/RELEASING.md`).
 - Never commit signing material or credentials (see `.gitignore`, enforced by CI + gitleaks).

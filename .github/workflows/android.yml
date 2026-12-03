@@ -1,10 +1,10 @@
 # Pawland CI/CD — see docs/CI.md for the full description.
 #
-#   validate ─┐
-#   static-analysis ─┤
-#   lint ────────┼──► release  (main: rolling pre-release, v*.*.* tags: versioned release)
-#   test ────────┤
-#   build ───────┘
+#   validate ────────┐
+#   static-analysis ─┤      main:   tag      (next vX.Y.Z from Conventional Commits,
+#   lint ────────────┼──►            pushes the tag and starts the tag's run)
+#   test ────────────┤      v* tag: release  (versioned GitHub Release)
+#   build ───────────┘
 #
 # (The file keeps its original name so github.run_number — used as versionCode —
 #  keeps increasing.)
@@ -65,6 +65,23 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: scripts/ci/check-conventional-commits.sh
+
+      # main only takes PRs from feature branches (<type>/<topic>, dependabot/…),
+      # titled as a Conventional Commit (the subject of a squash merge).
+      - name: PR source branch and title
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|feature'
+          if [[ ! $HEAD_REF =~ ^(($types)/[A-Za-z0-9._/-]+|dependabot/.+)$ ]]; then
+            echo "::error title=Source branch::PRs into main must come from a feature branch named <type>/<topic> (e.g. feat/pet-colours, fix/trail-loop), not '$HEAD_REF'."
+            exit 1
+          fi
+          printf '%s\n' "$PR_TITLE" > "$RUNNER_TEMP/pr-title"
+          scripts/ci/check-conventional-commits.sh --file "$RUNNER_TEMP/pr-title" ||
+            { echo "::error title=PR title::PR title must be a Conventional Commit: '$PR_TITLE'"; exit 1; }
 
       - uses: actions/cache@v6
         with:
@@ -346,16 +363,65 @@ jobs:
         run: scripts/ci/drift-report.sh >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
+  # Push to main (= a merged PR): tag the commit with the next semantic version
+  # derived from the Conventional Commits since the last tag, then start CI on
+  # that tag. Tags pushed with GITHUB_TOKEN start no workflow by themselves, but
+  # a workflow_dispatch does, so the tag gets its own run that publishes the release.
+  tag:
+    name: tag
+    needs: [validate, static-analysis, lint, test, build]
+    if: >
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the tag
+      actions: write # start the tag's CI run
+    concurrency:
+      group: tag-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # history + tags for the version calculation
+      - name: Tag the next version and start its release run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(git tag --points-at "$GITHUB_SHA" --list 'v[0-9]*.[0-9]*.[0-9]*' | grep -v -- - | head -1 || true)
+          if [[ -z $tag ]]; then
+            tag=$(VERBOSE=1 scripts/ci/next-version.sh "$GITHUB_SHA")
+            [[ -n $tag ]] || { echo "No commits since the last tag; nothing to release."; exit 0; }
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "::notice title=Tag::$tag already exists on another commit (a newer main was tagged first); nothing to do."
+              exit 0
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+            echo "Created tag $tag on $GITHUB_SHA"
+          else
+            echo "$GITHUB_SHA is already tagged $tag"
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+          else
+            gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
+            echo "Started the CI run for $tag."
+          fi
+          echo "### Tagged [\`$tag\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag) — its run publishes the release" >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # Tag run (pushed by hand, or started by the `tag` job above): publish the release.
   release:
     name: release
     needs: [validate, static-analysis, lint, test, build]
     if: >
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write # create/update releases and the rolling tag
+      contents: write # create/update the release
     concurrency:
       group: release-${{ github.ref }}
       cancel-in-progress: false

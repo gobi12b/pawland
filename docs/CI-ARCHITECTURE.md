@@ -19,18 +19,18 @@ The diagrams are Mermaid, which GitHub renders directly. For what each job check
 C4Context
     title System context: Pawland CI/CD
 
-    Person(dev, "Developer", "Works on dev / feature branches, opens PRs, pushes release tags")
+    Person(dev, "Developer", "Works on feature branches (<type>/<topic>), opens PRs into main")
     Person(player, "Player", "Plays Pawland on an Android phone")
 
     System(pipeline, "Pawland CI/CD", "GitHub Actions workflows: checks, builds, signs and publishes the APK")
 
     System_Ext(repo, "GitHub repository", "gobi12b/pawland: branches, tags, protected main")
-    System_Ext(releases, "GitHub Releases", "rolling pre-release and versioned vX.Y.Z / -beta releases")
+    System_Ext(releases, "GitHub Releases", "versioned vX.Y.Z releases (one per merge to main) and -beta pre-releases")
     System_Ext(scanning, "GitHub code scanning", "SARIF alerts from gitleaks, ktlint, detekt, Lint, CodeQL")
     System_Ext(dependabot, "Dependabot", "Weekly update PRs for Actions and Gradle")
     System(app, "Pawland app", "Android game with built-in Updater")
 
-    Rel(dev, repo, "Pushes commits, PRs, tags", "git / gh")
+    Rel(dev, repo, "Pushes feature branches, opens PRs", "git / gh")
     Rel(dependabot, repo, "Opens update PRs", "weekly")
     Rel(repo, pipeline, "Triggers", "push / pull_request / schedule / dispatch")
     Rel(pipeline, repo, "Reports required checks", "status checks")
@@ -82,7 +82,7 @@ C4Container
 ## Level 3: Components of the `CI` workflow
 
 Each job is a component. The five checks share no state and run in parallel.
-`release` needs all of them.
+`tag` (on `main`) and `release` (on tags) need all of them.
 
 ```mermaid
 flowchart LR
@@ -96,14 +96,15 @@ flowchart LR
     subgraph CI["CI workflow (android.yml)"]
         direction LR
         subgraph checks["Required checks (parallel)"]
-            validate["validate<br/><small>wrapper validation · forbidden files · session metadata · gitleaks full history</small>"]:::job
+            validate["validate<br/><small>wrapper validation · forbidden files · session metadata · Conventional Commits · PR branch/title · gitleaks full history</small>"]:::job
             static["static-analysis<br/><small>ktlint (changed lines) · detekt (baseline)</small>"]:::job
             lint["lint<br/><small>Android Lint (baseline)</small>"]:::job
             test["test<br/><small>JUnit unit tests</small>"]:::job
             build["build<br/><small>version · sign · debug+release APK · 300 KB budget · APK secret scan</small>"]:::job
         end
         drift["drift-report<br/><small>schedule / manual only</small>"]:::cond
-        release["release<br/><small>push/dispatch on main or v* tag only<br/>contents: write</small>"]:::cond
+        tag["tag<br/><small>main only: next semver from Conventional Commits<br/>contents + actions: write</small>"]:::cond
+        release["release<br/><small>v* tag runs only<br/>contents: write</small>"]:::cond
     end
 
     art[("artifact<br/>pawland-apk")]:::store
@@ -112,7 +113,8 @@ flowchart LR
 
     trig --> checks
     trig -.-> drift
-    validate & static & lint & test & build ==>|needs all green| release
+    validate & static & lint & test & build ==>|needs all green| tag & release
+    tag -.->|creates vX.Y.Z,<br/>gh workflow run --ref vX.Y.Z| trig
     build -->|APK, .sha256, mapping| art
     art --> release
     release -->|publish-release.sh| rel
@@ -132,16 +134,17 @@ flowchart LR
     classDef out fill:#438dd5,stroke:#2e6295,color:#fff
     classDef none fill:#eee,stroke:#bbb,color:#555
 
-    E1["Push to a branch<br/>dev · feature/* · fix/*"]:::ev --> C1["CI: 5 checks"]:::wf --> N1["no release"]:::none
+    E1["Push to a feature branch<br/>feat/* · fix/* · ci/* …"]:::ev --> C1["CI: 5 checks"]:::wf --> N1["no release"]:::none
 
     E6["Dependabot<br/>weekly, Mon"]:::ev -->|opens PR| E2
     E2["Pull request into main"]:::ev --> C2["CI: 5 required checks"]:::wf --> M["merge allowed"]:::none
     E2 --> Q2["CodeQL"]:::wf
 
-    E3["Push to main<br/>(merged PR / manual run)"]:::ev --> C3["CI: 5 checks"]:::wf --> R1["release → rolling pre-release"]:::out
+    E3["Push to main<br/>(merged PR / manual run)"]:::ev --> C3["CI: 5 checks"]:::wf --> R1["tag → next vX.Y.Z<br/>starts the tag run"]:::out
     E3 --> Q3["CodeQL"]:::wf
 
-    E4["Push tag vX.Y.Z / vX.Y.Z-beta.N"]:::ev --> C4["CI: 5 checks"]:::wf --> R2["release → vX.Y.Z<br/>(-beta → pre-release)"]:::out
+    R1 -.-> E4
+    E4["Tag vX.Y.Z (from tag job)<br/>or vX.Y.Z-beta.N (by hand)"]:::ev --> C4["CI: 5 checks"]:::wf --> R2["release → vX.Y.Z<br/>(-beta → pre-release)"]:::out
 
     E5["Weekly schedule (Mon)"]:::ev --> C5["CI: 5 checks + drift-report"]:::wf
     E5 --> Q5["CodeQL"]:::wf
@@ -150,11 +153,11 @@ flowchart LR
 | Event | CI checks | CodeQL | drift-report | Release |
 |---|---|---|---|---|
 | Push to a branch | ✔ | – | – | – |
-| PR into `main` | ✔ (required) | ✔ | – | – |
-| Push to `main` | ✔ | ✔ | – | `rolling` pre-release |
+| PR into `main` (from `<type>/<topic>`) | ✔ (required) | ✔ | – | – |
+| Push to `main` | ✔ | ✔ | – | `tag`: next `vX.Y.Z`, starts the tag's run |
 | Tag `vX.Y.Z` / `vX.Y.Z-beta.N` | ✔ | – | – | versioned release (`-beta` → pre-release) |
 | Weekly schedule | ✔ | ✔ | ✔ | – |
-| Manual `gh workflow run CI --ref main` | ✔ | – | ✔ | `rolling` pre-release |
+| Manual `gh workflow run CI --ref main` | ✔ | – | ✔ | `tag` (if untagged) |
 | Dependabot | its PR runs like any PR | ✔ | – | – |
 
 Superseded runs on the same branch or PR are cancelled. Runs on `main` and on tags are
@@ -172,8 +175,8 @@ sequenceDiagram
     participant Scan as Code scanning
 
     Dev->>Dev: scripts/ci/check-local.sh --all
-    Dev->>Repo: git push origin dev
-    Repo->>CI: push (dev)
+    Dev->>Repo: git push -u origin feat/pet-hats
+    Repo->>CI: push (feat/pet-hats)
     par 5 checks in parallel
         CI->>CI: validate
     and
@@ -186,15 +189,16 @@ sequenceDiagram
         CI->>CI: build (debug-key signed, artifact 14 days)
     end
     CI-->>Scan: SARIF (gitleaks, ktlint, detekt, lint)
-    Dev->>Repo: gh pr create --base main
+    Dev->>Repo: gh pr create --base main --title "feat(pets): add hats"
     Repo->>CI: pull_request (no secrets, read-only token on forks)
+    CI->>CI: validate: branch is <type>/<topic>, title + commits are Conventional Commits
     Repo->>CQ: pull_request
     CI-->>Repo: 5 required status checks ✔
     CQ-->>Scan: alerts (not required)
     Note over Repo: main is protected: merge allowed only when all 5 are green and the branch is up to date
 ```
 
-### Merge to `main`: rolling pre-release
+### Merge to `main`: automatic tag
 
 ```mermaid
 sequenceDiagram
@@ -202,18 +206,14 @@ sequenceDiagram
     actor Dev as Developer
     participant Repo as GitHub repo
     participant CI as CI workflow
-    participant Art as Artifacts
-    participant Rel as GitHub Releases
 
-    Dev->>Repo: Merge PR (dev → main)
+    Dev->>Repo: Merge PR (feat/pet-hats → main)
     Repo->>CI: push (main), never cancelled
     CI->>CI: 5 checks (cache entries written from main)
-    CI->>CI: build: versionName = 0.7.2-build.N+sha, signed with SIGNING_* key
-    CI->>Art: pawland-apk (kept 90 days)
-    CI->>Art: release job downloads pawland-apk
-    CI->>Rel: force-move tag "rolling" to this commit
-    CI->>Rel: replace pawland-main.apk, .sha256, mapping
-    Note over Rel: pre-release, never "Latest", ignored by the in-app updater
+    CI->>CI: tag job: next-version.sh reads commits since v0.7.3 → feat → v0.8.0
+    CI->>Repo: create tag v0.8.0 on the merge commit (API)
+    CI->>CI: gh workflow run CI --ref v0.8.0
+    Note over CI: tags made with GITHUB_TOKEN trigger no push run, a dispatch does
 ```
 
 ### Tag: versioned release
@@ -222,13 +222,11 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor Dev as Developer
-    participant Repo as GitHub repo
     participant CI as CI workflow
     participant Rel as GitHub Releases
     participant App as Pawland app (Updater)
 
-    Dev->>Repo: git tag -a v0.8.0 origin/main && git push origin v0.8.0
-    Repo->>CI: push (tag v0.8.0)
+    CI->>CI: run on tag v0.8.0 (workflow_dispatch from the tag job, or a beta tag pushed by hand)
     CI->>CI: build: check tag format, versionName 0.8.0, versionCode 80099
     CI->>CI: 5 checks green → release job (contents: write)
     alt release does not exist yet
@@ -256,5 +254,5 @@ sequenceDiagram
     Cron->>CQ: 04:41 UTC: re-analysis with the newest queries
     Dep->>Repo: grouped PRs "ci: bump …" (actions), "build: bump …" (gradle)
     Repo->>CI: pull_request → same required checks as any PR
-    Note over Repo: Merge Dependabot PRs like any other, then merge main back into dev
+    Note over Repo: Merge Dependabot PRs like any other: the merge is released as a patch
 ```

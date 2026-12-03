@@ -1,67 +1,86 @@
 # Releasing Pawland
 
-A release is just a **git tag `vX.Y.Z` on `main`**. Pushing the tag starts the CI
-workflow, which runs every check, builds and signs the APK and publishes the GitHub
-Release. Nothing is built or uploaded by hand.
+Releases are **automatic**. Work happens on feature branches, lands on `main` through
+pull requests, and every merge to `main` is tagged with the next semantic version,
+worked out from the [Conventional Commits](https://www.conventionalcommits.org/) since
+the last tag. The tag gets its own CI run, which runs every check, builds and signs the
+APK and publishes the GitHub Release. Nothing is tagged, built or uploaded by hand.
 
 Diagrams of the whole pipeline: [CI-ARCHITECTURE.md](CI-ARCHITECTURE.md).
 Job-by-job details: [CI.md](CI.md).
 
 ```mermaid
 gitGraph
-    commit id: "v0.7.1" tag: "v0.7.1"
-    branch dev
-    checkout dev
-    commit id: "feature work"
-    commit id: "check-local --all"
+    commit id: "v0.7.3" tag: "v0.7.3"
+    branch fix/trail-loop
+    checkout fix/trail-loop
+    commit id: "fix: close trail loop"
     checkout main
-    merge dev id: "PR #7 merged" type: HIGHLIGHT
-    commit id: "tag" tag: "v0.7.2"
+    merge fix/trail-loop id: "PR merged" tag: "v0.7.4" type: HIGHLIGHT
+    branch feat/pet-hats
+    checkout feat/pet-hats
+    commit id: "feat(pets): hats"
+    checkout main
+    merge feat/pet-hats id: "PR merged " tag: "v0.8.0" type: HIGHLIGHT
 ```
 
-## Kinds of release
+## Branches, tags and versions
 
-| Kind | How it is made | Tag / version | Shown as | In-app updater |
-|---|---|---|---|---|
-| **Rolling** | automatically on every push/merge to `main` | `rolling` (force-moved), `0.7.2-build.87+c6de841` | pre-release, never "Latest" | ignored |
-| **Beta** | push tag `vX.Y.Z-beta` or `vX.Y.Z-beta.N` | e.g. `v0.8.0-beta.1` | pre-release | **offered** |
-| **Final** | push tag `vX.Y.Z` | e.g. `v0.8.0` | **Latest** release | **offered** |
+* **`main`** is protected (admins included): it only changes through pull requests,
+  after the five required checks are green.
+* **Feature branches** are named `<type>/<topic>` with a Conventional Commit type,
+  e.g. `feat/pet-hats`, `fix/trail-loop`, `ci/faster-lint` (also `feature/…`;
+  Dependabot uses `dependabot/…`). PRs from any other branch fail `validate`.
+* **Commits and PR titles** are Conventional Commits (`type(scope)!: description`),
+  checked by the `commit-msg` hook and by CI.
+* **The version bump** comes from the commits merged since the last stable tag:
 
-> Use only `-beta` / `-beta.N` as a pre-release suffix. CI accepts any suffix
-> (`-rc.1` …), but `versionCode` and the in-app updater only understand `-beta`:
-> an `-rc` build would get a tiny `versionCode` and could not be installed over a
-> previous release.
+  | Commits since the last tag contain | Bump | Example |
+  |---|---|---|
+  | a breaking change (`feat!: …`, `BREAKING CHANGE:` footer) | major (minor while `0.x`) | `0.7.3 → 0.8.0`, `1.4.2 → 2.0.0` |
+  | a `feat` | minor | `0.7.3 → 0.8.0` |
+  | anything else (`fix`, `perf`, `docs`, `chore`, `ci`, …) | patch | `0.7.3 → 0.7.4` |
 
-## Step by step (final release)
+  Preview it locally: `VERBOSE=1 scripts/ci/next-version.sh`.
 
-1. **Finish the work on `dev`** and run the same checks CI runs:
+| Kind | How it is made | Shown as | In-app updater |
+|---|---|---|---|
+| **Final** `vX.Y.Z` | automatically on every merge to `main` | **Latest** release | **offered** |
+| **Beta** `vX.Y.Z-beta[.N]` | push the tag by hand on a feature branch commit | pre-release | **offered** |
+
+> Use only `-beta` / `-beta.N` as a pre-release suffix, and give a beta the version the
+> next merge will get (`scripts/ci/next-version.sh` on the branch): `versionCode` and the
+> in-app updater only understand `-beta`, and a beta numbered above the next final would
+> block updating to it.
+
+## Step by step
+
+1. **Branch from `main`** with a typed name:
+   ```sh
+   git fetch origin && git switch -c feat/pet-hats origin/main
+   ```
+2. **Commit in Conventional Commit format** and run the same checks CI runs:
    ```sh
    JAVA_HOME=/snap/android-studio/current/jbr scripts/ci/check-local.sh --all
    ```
-   Fix every finding (ktlint on changed lines, detekt, Android Lint, unit tests).
-2. **Commit and push `dev`**, then open the pull request into `main`:
+3. **Push and open the PR** with a Conventional Commit title:
    ```sh
-   git push origin dev
-   gh pr create --base main --head dev --title "Pawland 0.8.0: <headline>"
+   git push -u origin feat/pet-hats
+   gh pr create --base main --title "feat(pets): add hats" --body "…"
    ```
-3. **Wait for the five required checks** (`validate`, `static-analysis`, `lint`,
-   `test`, `build`), then merge the PR. `main` is protected and refuses a merge
-   before they are green. The merge also refreshes the `rolling` pre-release.
-4. **Tag the merge commit on `main` and push the tag:**
-   ```sh
-   git fetch origin
-   git tag -a v0.8.0 origin/main -m "Pawland v0.8.0: <headline>"
-   git push origin v0.8.0
-   ```
-5. **Watch the run** (about 3 minutes):
-   ```sh
-   gh run watch "$(gh run list --branch v0.8.0 --workflow CI --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
-   ```
-   The `release` job creates the GitHub Release `Pawland v0.8.0` with generated notes
-   (PRs and commits since the previous tag) and attaches:
+4. **Wait for the five required checks** (`validate`, `static-analysis`, `lint`,
+   `test`, `build`), then merge the PR.
+5. **The release happens by itself:** the `main` run tags the merge commit (e.g.
+   `v0.8.0`) and starts the tag's run, whose `release` job publishes `Pawland v0.8.0`
+   with generated notes and attaches:
    * `pawland-v0.8.0.apk`
    * `pawland-v0.8.0.apk.sha256`
    * `pawland-v0.8.0-mapping.txt` (R8 mapping, to de-obfuscate crash stack traces)
+
+   Watch it:
+   ```sh
+   gh run watch "$(gh run list --branch v0.8.0 --workflow CI --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
+   ```
 6. **Verify the published APK:**
    ```sh
    gh release download v0.8.0 -p 'pawland-v0.8.0.apk*' -D /tmp/rel && cd /tmp/rel
@@ -79,9 +98,6 @@ gitGraph
    ```
    Phones that already have Pawland will also see the update in the in-app updater.
 
-For a **beta**, do the same with a tag like `v0.8.0-beta.1`. You can tag a commit on
-`dev` for a quick beta; the release is then marked as a pre-release.
-
 ## Version numbers
 
 * `versionName` is the tag without the `v`, so `v0.8.0` builds `0.8.0`.
@@ -96,8 +112,8 @@ For a **beta**, do the same with a tag like `v0.8.0-beta.1`. You can tag a commi
   | `0.8.0` | 80099 |
 
   So every newer release (and a final release after its betas) installs as an update.
-* Rolling and branch builds use `<last tag>-build.<run>+<sha>` and the CI run number as
-  their `versionCode`.
+* Branch builds use `<last tag>-build.<run>+<sha>` and the CI run number as their
+  `versionCode`.
 
 ## Signing
 
@@ -111,8 +127,9 @@ install.
 
 | Problem | Fix |
 |---|---|
-| The tag push started no run | Probably a GitHub incident (<https://www.githubstatus.com>). Delete and re-push the tag: `git push origin :v0.8.0 && git push origin v0.8.0`. |
+| A merge to `main` created no tag or release | Look at the `tag` job of the `main` run. Re-run it (`gh run rerun <run-id> --failed`): it is idempotent and restarts the tag's run if the release is missing. If GitHub dropped the run, `gh workflow run CI --ref main`. |
+| A tag exists but its run never started | `gh workflow run CI --ref v0.8.0`. |
 | The `release` job failed (for example HTTP 403 or 5xx) | `gh run rerun <run-id> --failed`. Publishing is idempotent and retries by itself. |
-| A check failed on the tag run | Nothing is published. Fix the problem on `dev`, merge it, then delete the tag and tag the new `main` commit. |
-| Tagged the wrong commit or need to withdraw a release | `gh release delete v0.8.0 --cleanup-tag`, then tag again. Prefer releasing a new patch version (`v0.8.1`) when phones may already have installed it. |
+| A check failed on the tag run | Nothing is published for that tag. Fix it on a feature branch and merge: the next merge is tagged and released with the following version. |
+| Need to withdraw a release | `gh release delete v0.8.0 --cleanup-tag`. Prefer merging a fix (released as `v0.8.1`) when phones may already have installed it. |
 | `Tag … is not vMAJOR.MINOR.PATCH[-pre]` | The tag name is malformed. Delete it and push a valid one. |

@@ -24,36 +24,40 @@ See also: [CI-ARCHITECTURE.md](CI-ARCHITECTURE.md) (C4 diagrams of every workflo
                               │ needs: all five green
                               ▼
                      ┌──────────────────┐
-                     │ release          │ main → rolling pre-release   ·   vX.Y.Z tag → versioned release
+                     │ tag / release    │ main → tag next vX.Y.Z + start its run  ·  vX.Y.Z tag → versioned release
                      └──────────────────┘
  schedule / manual ─► drift-report         Gradle / AGP / SDK platform drift in the job summary
 ```
 
 The five check jobs are independent and run in parallel, so the wall-clock time is
-that of the slowest job (about 2–3 minutes with a warm cache). `release` only runs
-when every check passed.
+that of the slowest job (about 2–3 minutes with a warm cache). `tag` and `release`
+only run when every check passed.
 
 ## Triggers per branch / tag
 
 | Event | Checks | Release |
 |---|---|---|
-| Push to any branch (`feature/*`, `fix/*`, `dev`, …) | all five | – |
-| Pull request into `main` | all five (required by branch protection) | – |
-| Push to `main` (i.e. a merged PR) | all five | **rolling pre-release** `rolling` |
-| Push of a tag `vX.Y.Z` (or `vX.Y.Z-beta.1`) | all five | **versioned GitHub Release** |
+| Push to a feature branch (`feat/*`, `fix/*`, `ci/*`, …) | all five | – |
+| Pull request into `main` | all five + source-branch/title rules (required by branch protection) | – |
+| Push to `main` (i.e. a merged PR) | all five | **`tag`**: next `vX.Y.Z` from Conventional Commits, then starts the tag's run |
+| Tag `vX.Y.Z` (from `tag`, or pushed by hand, also `vX.Y.Z-beta.1`) | all five | **versioned GitHub Release** |
 | Weekly schedule (Mon 03:23 UTC) | all five + `drift-report` | – |
-| Manual (`gh workflow run CI --ref main`) | all five + `drift-report` | rolling pre-release (on `main`) |
+| Manual (`gh workflow run CI --ref main`) | all five + `drift-report` | `tag` (if `main` is not tagged yet) |
 
 Superseded runs on the same branch/PR are cancelled (`concurrency`); runs on `main`
 and tags are never cancelled because they publish releases.
 
 ### Releases
 
-* **Rolling (`main`)**: the `rolling` tag is force-moved to the newest `main` commit and
-  the pre-release assets are replaced. Stable download link:
-  `https://github.com/gobi12b/pawland/releases/download/rolling/pawland-main.apk`
-  (+ `.sha256` and the R8 mapping). It is never marked "Latest".
-* **Versioned**: push an annotated tag, e.g.
+* **Automatic (`main`)**: after the checks pass on a push to `main`, the `tag` job runs
+  `scripts/ci/next-version.sh`, which reads the Conventional Commits since the last
+  stable tag: a breaking change (`type!:` or a `BREAKING CHANGE:` footer) bumps major
+  (minor while still `0.x`), `feat` bumps minor, anything else bumps patch, so **every
+  merge to `main` is released**. It creates the tag through the API and starts CI on it
+  with `gh workflow run` (tags pushed with `GITHUB_TOKEN` don't start workflows by
+  themselves). It is idempotent: a re-run on an already tagged commit only restarts the
+  tag's run if the release is missing.
+* **Versioned** (the tag's run; you can also push a tag by hand, e.g. a beta):
   ```
   git tag -a v0.2.0 -m "Pawland 0.2.0" && git push origin v0.2.0
   ```
@@ -79,7 +83,7 @@ and tags are never cancelled because they publish releases.
 ```
 
 The workflow file keeps the name `android.yml` because renaming it would restart
-`run_number` (the `versionCode` of rolling/branch builds) at 1.
+`run_number` (the `versionCode` of branch builds) at 1.
 
 ### Signing
 
@@ -107,7 +111,7 @@ Gradle as `SIGNING_STORE_FILE` etc. Secrets are not used for pull-request builds
 * `scripts/ci/check-conventional-commits.sh` – every non-merge commit in the push/PR has a
   [Conventional Commits](https://www.conventionalcommits.org/) header
   (`<type>(<scope>)!: <description>`, ≤ 72 chars; types `feat fix docs style refactor perf
-  test build ci chore revert`). Commits up to `3353eea` are exempt. The same script runs
+  test build ci chore revert`). Commits up to `3a6efd7` are exempt. The same script runs
   locally from the `commit-msg` hook (`git config core.hooksPath scripts/git-hooks`);
   `git config commit.template .gitmessage` pre-fills the format.
 * **gitleaks** over the full git history (SARIF → code scanning).
@@ -183,7 +187,7 @@ required check; alerts show in Security → Code scanning and on PRs.
 
 * Workflow default `permissions: contents: read`; each job adds only what it needs
   (`security-events: write` for SARIF, `checks: write` for test annotations,
-  `contents: write` only in `release`).
+  `contents: write` only in `tag` and `release`, `actions: write` only in `tag`).
 * Actions are pinned to major versions and updated by Dependabot; CLI tools are pinned
   by version **and** SHA-256.
 * Fork PRs get a read-only token, so SARIF upload is skipped for them.
@@ -191,9 +195,11 @@ required check; alerts show in Security → Code scanning and on PRs.
 ## Branch protection (`main`)
 
 * Pull request required (0 approvals; owner-only repo), no force pushes, no deletion.
+* PRs must come from a feature branch `<type>/<topic>` (`feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|feature`)
+  or `dependabot/…`, and the PR title must be a Conventional Commit (`validate` checks both).
 * Required status checks (strict / branch must be up to date):
   `validate`, `static-analysis`, `lint`, `test`, `build`.
-* Admins are not forced (owner can still bypass in an emergency).
+* Enforced for admins too: nothing reaches `main` without a PR.
 
 ## Troubleshooting
 
@@ -203,7 +209,7 @@ required check; alerts show in Security → Code scanning and on PRs.
   ("Incident with Webhooks and Actions", from 16:26 UTC: delayed/dropped webhooks and
   workflow triggers, `pull_request` runs not created). Check
   <https://www.githubstatus.com>, then start the run manually — on `main` this also
-  publishes the rolling release:
+  tags the next version (if not tagged yet) and starts the release run:
   ```
   gh workflow run CI --ref main
   ```
