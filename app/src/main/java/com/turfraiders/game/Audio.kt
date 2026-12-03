@@ -1,15 +1,22 @@
 package com.turfraiders.game
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
+import android.os.Process
+import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.sin
+import kotlin.math.tanh
 import kotlin.random.Random
 
 object Sfx {
@@ -21,11 +28,11 @@ object Sfx {
     const val CLICK = 5
     const val WIN = 6
     const val LOSE = 7
-    const val DANGER = 8       // heartbeat when a rival is about to cut you
+    const val DANGER = 8       // heartbeat when a rival is about to cut you (played by the mixer, on the beat)
     const val COUNTDOWN = 9    // 3-2-1 tick
     const val GO = 10
     const val STAR = 11
-    const val LEAVE_HOME = 12  // soft pluck as you step off your land
+    const val LEAVE_HOME = 12  // rising tick-tock as you step off your land
     const val WHOOSH = 13      // close call
     const val BOOP = 14        // soft nose bump
     const val PET = 15         // PET + species: boing, meow, woof, yip, munch, oink, cheep, ribbit
@@ -38,410 +45,353 @@ object Sfx {
 }
 
 /**
- * Tiny software synth: every sound and every music loop is generated in code
- * (no audio assets) and mixed into one low-latency AudioTrack.
+ * Software audio: every sound and music loop is synthesised in code ([SfxSynth], [MusicSynth]) at the
+ * device's native sample rate and mixed into one low-latency AudioTrack.
+ *
+ * The music reacts to play: [trailing] brings in a hi-hat drive layer and pulls the pad back, [danger]
+ * muffles the music and puts a heartbeat on its beat, [glide] is a continuous wind bed following speed,
+ * and [endRound] stops the loop for a win/lose stinger. Sound effects are re-rendered in each song's key.
  */
 object Audio {
-    private const val RATE = 22050
-    private const val TAU = (2 * PI).toFloat()
+    private const val TAG = "Audio"
+    private const val CHUNK = 256
+    private const val MAX_VOICES = 16
+    private const val MUSIC_LEVEL = 0.55f
 
     @Volatile var musicOn = true
     @Volatile var sfxOn = true
 
-    private val sfx = arrayOfNulls<ShortArray>(Sfx.COUNT)
-    private val musicCache = HashMap<Int, ShortArray>()
-    private class Voice(val data: ShortArray, val vol: Float, val rate: Float) { var pos = 0f }
-    private val voices = ArrayList<Voice>()
+    /** You are out of your yard drawing a trail. */
+    @Volatile var trailing = false
 
-    @Volatile private var music: ShortArray? = null
-    private var musicPos = 0
-    @Volatile private var wantTrack = -1
-    private var musicGain = 0f
+    /** A rival is about to cut your trail. */
+    @Volatile var danger = false
+
+    @Volatile private var glideTarget = 0f
     @Volatile private var paused = false
     @Volatile private var duckUntil = 0L
-    private var thread: Thread? = null
-    private var started = false
+    @Volatile private var duckDepth = 0.4f
+    @Volatile private var holdUntil = 0L
+    @Volatile private var otherAudio = false
+    @Volatile private var wantTrack = -1
+    @Volatile private var preparedTrack = -1
+    @Volatile private var bank: Array<ShortArray?>? = null
 
-    fun init() {
+    private var rate = 48000
+    private var am: AudioManager? = null
+    private var started = false
+    private val rnd = Random(System.nanoTime())
+    private val banks = ConcurrentHashMap<Int, Array<ShortArray?>>()
+    private val loops = ConcurrentHashMap<Int, MusicLoop>()
+    private val renderer = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "audio-render").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }
+
+    private class Voice(val data: ShortArray, val vol: Float, val rate: Float, val prio: Int, var delay: Int = 0) {
+        var pos = 0f
+    }
+    private val voices = ArrayList<Voice>()
+
+    // the most important sounds can't be cut off by a burst of small ones
+    private fun priority(id: Int) = when (id) {
+        Sfx.WIN, Sfx.LOSE, Sfx.MY_KO -> 3
+        Sfx.CAPTURE, Sfx.CAUGHT, Sfx.GOLD, Sfx.GO, Sfx.COUNTDOWN, Sfx.STAR -> 2
+        Sfx.CLICK, Sfx.BOOP, Sfx.WHOOSH, Sfx.KO -> 0
+        else -> 1
+    }
+
+    fun init(context: Context) {
         if (started) return
         started = true
-        thread = Thread({ loop() }, "audio").apply { isDaemon = true; start() }
+        val m = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        am = m
+        rate = m?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.takeIf { it in 22050..48000 } ?: 48000
+        otherAudio = m?.isMusicActive == true // someone's podcast or playlist is on: leave the music to them
+        renderer.execute {
+            ensureBank(0)
+            if (bank == null) bank = banks[0]
+        }
+        Thread({ loop() }, "audio").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     fun pause() { paused = true }
     fun resume() { paused = false }
 
-    /** [semitones] shifts the pitch (and speed) of the sample. */
+    /** [semitones] shifts the pitch (and speed) of the sample. Every play varies slightly so repeats don't sound canned. */
     fun play(id: Int, vol: Float = 1f, semitones: Float = 0f) {
         if (!sfxOn) return
-        val d = sfx[id] ?: return
-        synchronized(voices) {
-            if (voices.size > 12) voices.removeAt(0)
-            voices.add(Voice(d, vol, 2f.pow(semitones / 12f)))
+        val d = bank?.get(id) ?: return
+        val spread = if (SfxSynth.tonal(id)) 0.12f else 1f // tuned sounds stay in key
+        val pitch = semitones + (rnd.nextFloat() * 2f - 1f) * spread
+        add(Voice(d, vol * (0.9f + rnd.nextFloat() * 0.2f), 2f.pow(pitch / 12f), priority(id)))
+    }
+
+    private fun add(v: Voice) = synchronized(voices) {
+        if (voices.size >= MAX_VOICES) {
+            // steal the least important voice; among equals, the one nearest its end (the quietest)
+            val victim = voices.minWithOrNull(compareBy<Voice> { it.prio }.thenByDescending { it.pos / it.data.size })
+            if (victim == null || victim.prio > v.prio) return@synchronized
+            voices.remove(victim)
+        }
+        voices.add(v)
+    }
+
+    private val MAJOR = intArrayOf(0, 2, 4, 5, 7, 9, 11, 12)
+    private val ARP = intArrayOf(0, 4, 7, 12)
+
+    /** Semitones for the n-th step up the major scale: combo chimes climb a tune, not a chromatic crawl. */
+    fun scaleStep(n: Int): Float = MAJOR[n.coerceIn(0, MAJOR.size - 1)].toFloat()
+
+    /** Semitones for the n-th note of a major arpeggio (0, 4, 7, 12). */
+    fun arpStep(n: Int): Float = ARP[n.coerceIn(0, ARP.size - 1)].toFloat()
+
+    /** Dips the music to [depth] for [ms] so a big sound can land. */
+    fun duck(ms: Long = 600, depth: Float = 0.4f) {
+        duckDepth = depth
+        duckUntil = System.nanoTime() + ms * 1_000_000
+    }
+
+    /** 0..1: how fast you are gliding along an edge (0 = not gliding). Drives a continuous wind bed. */
+    fun glide(level: Float) { glideTarget = level.coerceIn(0f, 1f) }
+
+    /** Back to plain music: no trail, danger or glide layers (leaving a game, pausing). */
+    fun calm() {
+        trailing = false
+        danger = false
+        glideTarget = 0f
+    }
+
+    /** The round is over: the loop stops for a stinger in the song's key, then comes back softly. */
+    fun endRound(won: Boolean) {
+        calm()
+        play(if (won) Sfx.WIN else Sfx.LOSE)
+        holdUntil = System.nanoTime() + (if (won) 2_700L else 2_300L) * 1_000_000
+    }
+
+    /** 0 = menu theme, 1+n = Pet World area n. Renders in the background if needed; the old track fades out. */
+    fun music(track: Int) {
+        calm()
+        wantTrack = track
+        ensure(track)
+    }
+
+    /** Render a track ahead of time (e.g. the next area while the player browses the map). */
+    fun prepare(track: Int) {
+        preparedTrack = track
+        ensure(track)
+    }
+
+    private fun ensure(track: Int) {
+        if (loops.containsKey(track)) return
+        renderer.execute {
+            if (!loops.containsKey(track)) {
+                val t0 = System.nanoTime()
+                ensureBank(MusicSynth.song(track).key)
+                loops[track] = MusicSynth.render(track, rate)
+                Log.i(TAG, "track $track rendered at $rate Hz in ${(System.nanoTime() - t0) / 1_000_000} ms")
+            }
+            // keep memory bounded: the menu, what is playing or wanted, and what was prepared
+            loops.keys.retainAll(setOf(0, wantTrack, preparedTrack, curId))
         }
     }
 
-    /** Dips the music to 40% for a moment so a big sound can land. */
-    fun duck(ms: Long = 600) { duckUntil = System.nanoTime() + ms * 1_000_000 }
-
-    /** 0 = menu theme, 1+n = Pet World area n. */
-    fun music(track: Int) {
-        Thread({
-            synchronized(musicCache) { musicCache.getOrPut(track) { renderMusic(track) } }
-            wantTrack = track
-        }, "music-render").apply { isDaemon = true; start() }
+    private fun ensureBank(key: Int) {
+        if (banks.containsKey(key)) return
+        val base = if (key == 0) null else banks[0]
+        banks[key] = Array(Sfx.COUNT) { id ->
+            if (base != null && !SfxSynth.tonal(id)) base[id] else SfxSynth.render(id, key, rate)
+        }
     }
 
-    // ------------------------------------------------------------ mixer
+    // ------------------------------------------------------------ mixer (audio thread only)
+
+    private var cur: MusicLoop? = null
+    @Volatile private var curId = -1
+    private var pos = 0
+    private var musicGain = 0f
+    private var padGain = 1f
+    private var driveGain = 0f
+    private var lpCoef = 1f
+    private var lpY = 0f
+    private var glideLevel = 0f
+    private var heartCountdown = 0
+    private var noiseSeed = 0x2545F491
+    private val glideFilter = Svf()
+
+    private fun coef(seconds: Float) = 1f - exp(-1f / (seconds * rate))
+
+    private fun createTrack(): AudioTrack? {
+        val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        return try {
+            val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+            val format = AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
+            val b = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(max(minBuf * 4, CHUNK * 8))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+            if (Build.VERSION.SDK_INT >= 26) b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            b.build().also {
+                // start with a small buffer (low latency) and grow it only if the device underruns
+                it.bufferSizeInFrames = max(minBuf / 2, CHUNK * 2)
+            }
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "no audio output", e)
+            null
+        } catch (e: UnsupportedOperationException) {
+            Log.w(TAG, "no audio output", e)
+            null
+        }
+    }
+
+    /** Is there anything to hear? If not for a while, the track is paused so the audio hardware can sleep. */
+    private fun busy(): Boolean {
+        val musicWanted = musicOn && !otherAudio && wantTrack >= 0
+        val v = synchronized(voices) { voices.isNotEmpty() }
+        return v || musicWanted || musicGain > 1e-4f || glideTarget > 0f || glideLevel > 1e-4f || (danger && sfxOn)
+    }
 
     private fun loop() {
-        for (i in 0 until Sfx.COUNT) sfx[i] = renderSfx(i)
-        val minBuf = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val track = try {
-            AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(max(minBuf, 4096))
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-        } catch (e: Exception) { return }
-        track.play()
-        val n = 512
-        val mix = FloatArray(n)
-        val out = ShortArray(n)
-        var currentTrack = -1
-        var nextMusic: ShortArray? = null
-        var playing = true
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        val track = createTrack() ?: return
+        val mix = FloatArray(CHUNK)
+        val out = ShortArray(CHUNK)
+        var playing = false
+        var quiet = 0
+        var underruns = 0
+        var lastCheck = 0L
         while (true) {
-            if (paused) {
-                if (playing) { track.pause(); playing = false }
-                try { Thread.sleep(50) } catch (_: InterruptedException) {}
+            if (paused || (quiet > rate * 2 && !busy())) {
+                if (playing) {
+                    track.pause()
+                    track.flush()
+                    playing = false
+                }
+                // our own track is silent now, so "music active" means another app's
+                val now = System.nanoTime()
+                if (now - lastCheck > 300_000_000L) {
+                    lastCheck = now
+                    otherAudio = am?.isMusicActive == true
+                }
+                try { Thread.sleep(10) } catch (_: InterruptedException) {}
                 continue
             }
-            if (!playing) { track.play(); playing = true }
-
-            // Music switching with a short fade.
-            val want = wantTrack
-            if (want != currentTrack && want >= 0) {
-                if (nextMusic == null) nextMusic = synchronized(musicCache) { musicCache[want] }
-                if (nextMusic != null && (musicGain <= 0.01f || music == null)) {
-                    music = nextMusic; nextMusic = null; musicPos = 0; currentTrack = want
-                }
+            if (!playing) {
+                track.play()
+                playing = true
+                quiet = 0
             }
-            val targetGain = (if (musicOn && (want == currentTrack)) 0.55f else 0f) *
-                (if (System.nanoTime() < duckUntil) 0.4f else 1f)
             java.util.Arrays.fill(mix, 0f)
-            val m = music
-            for (i in 0 until n) {
-                musicGain += (targetGain - musicGain) * 0.00025f
-                if (m != null) {
-                    mix[i] = m[musicPos] / 32768f * musicGain
-                    musicPos++
-                    if (musicPos >= m.size) musicPos = 0
-                }
-            }
-            synchronized(voices) {
-                val it = voices.iterator()
-                while (it.hasNext()) {
-                    val v = it.next()
-                    val last = v.data.size - 1
-                    var i = 0
-                    while (i < n && v.pos < last) {
-                        val k = v.pos.toInt()
-                        val f = v.pos - k
-                        mix[i] += (v.data[k] * (1f - f) + v.data[k + 1] * f) / 32768f * v.vol * 0.9f
-                        v.pos += v.rate
-                        i++
-                    }
-                    if (v.pos >= last) it.remove()
-                }
-            }
-            for (i in 0 until n) {
-                // soft clip
-                val x = mix[i]
-                val y = if (abs(x) < 0.8f) x else (if (x > 0) 1f else -1f) * (0.8f + 0.2f * kotlin.math.tanh((abs(x) - 0.8f) * 5f))
-                out[i] = (y * 32000f).toInt().coerceIn(-32767, 32767).toShort()
-            }
-            track.write(out, 0, n)
-        }
-    }
-
-    // ------------------------------------------------------------ synthesis helpers
-
-    private fun midi(m: Float) = 440f * 2f.pow((m - 69f) / 12f)
-
-    private class Buf(seconds: Float) {
-        val d = FloatArray((seconds * RATE).toInt())
-        fun toShorts(peak: Float = 0.8f): ShortArray {
-            var mx = 1e-6f
-            for (v in d) mx = max(mx, abs(v))
-            val g = peak / mx
-            return ShortArray(d.size) { (d[it] * g * 32767f).toInt().coerceIn(-32767, 32767).toShort() }
-        }
-    }
-
-    /** Bell-like tone: sine with a few decaying partials. */
-    private fun bell(b: FloatArray, start: Float, freq: Float, dur: Float, vol: Float, decay: Float = 6f, wrap: Boolean = false) {
-        val s0 = (start * RATE).toInt()
-        val len = (dur * RATE).toInt()
-        for (k in 0 until len) {
-            val t = k.toFloat() / RATE
-            val env = min(1f, t * 200f) * exp(-t * decay)
-            val v = (sin(TAU * freq * t) + 0.35f * sin(TAU * freq * 2f * t) * exp(-t * decay) + 0.12f * sin(TAU * freq * 3.01f * t) * exp(-t * decay * 2f)) * env * vol
-            var idx = s0 + k
-            if (wrap) idx %= b.size else if (idx >= b.size) break
-            b[idx] += v
-        }
-    }
-
-    /** Soft pad note with slow attack and gentle chorus. */
-    private fun pad(b: FloatArray, start: Float, freq: Float, dur: Float, vol: Float) {
-        val s0 = (start * RATE).toInt()
-        val len = ((dur + 0.4f) * RATE).toInt()
-        for (k in 0 until len) {
-            val t = k.toFloat() / RATE
-            val env = min(1f, t / 0.35f) * (if (t > dur) max(0f, 1f - (t - dur) / 0.4f) else 1f)
-            val v = (sin(TAU * freq * t) + sin(TAU * freq * 1.004f * t) + 0.25f * sin(TAU * freq * 2f * t)) * env * vol * 0.5f
-            b[(s0 + k) % b.size] += v
-        }
-    }
-
-    private fun noise(b: FloatArray, start: Float, dur: Float, vol: Float, rng: Random, decay: Float = 30f, wrap: Boolean = false) {
-        val s0 = (start * RATE).toInt()
-        val len = (dur * RATE).toInt()
-        var lp = 0f
-        for (k in 0 until len) {
-            val t = k.toFloat() / RATE
-            lp += (rng.nextFloat() * 2f - 1f - lp) * 0.5f
-            val v = lp * exp(-t * decay) * vol
-            var idx = s0 + k
-            if (wrap) idx %= b.size else if (idx >= b.size) break
-            b[idx] += v
-        }
-    }
-
-    /** A soft, round kick drum. */
-    private fun kick(b: FloatArray, start: Float) {
-        val s0 = (start * RATE).toInt()
-        val len = (0.16f * RATE).toInt()
-        var ph = 0f
-        for (k in 0 until len) {
-            val t = k.toFloat() / RATE
-            ph += TAU * (110f * exp(-t * 18f) + 45f) / RATE
-            b[(s0 + k) % b.size] += sin(ph) * exp(-t * 22f) * 0.35f
-        }
-    }
-
-    private fun sweep(b: FloatArray, start: Float, f0: Float, f1: Float, dur: Float, vol: Float) {
-        val s0 = (start * RATE).toInt()
-        val len = (dur * RATE).toInt()
-        var ph = 0f
-        for (k in 0 until len) {
-            val t = k.toFloat() / len
-            val f = f0 * (f1 / f0).pow(t)
-            ph += TAU * f / RATE
-            val env = sin(PI.toFloat() * t)
-            if (s0 + k < b.size) b[s0 + k] += sin(ph) * env * vol
-        }
-    }
-
-    /** A little cartoon voice: a pitch glide with [harm] harmonics, soft envelope and optional vibrato (Hz). */
-    private fun voice(b: FloatArray, start: Float, f0: Float, f1: Float, dur: Float, vol: Float, harm: Int, vib: Float) {
-        val s0 = (start * RATE).toInt()
-        val len = (dur * RATE).toInt()
-        var ph = 0f
-        for (k in 0 until len) {
-            val t = k.toFloat() / len
-            val f = (f0 + (f1 - f0) * t) * (1f + 0.03f * sin(TAU * vib * t * dur))
-            ph += TAU * f / RATE
-            var v = 0f
-            for (h in 1..harm) v += sin(ph * h) / h
-            val env = min(1f, t * 12f) * (1f - t).pow(1.5f)
-            if (s0 + k < b.size) b[s0 + k] += v * env * vol * 0.5f
-        }
-    }
-
-    // ------------------------------------------------------------ sound effects
-
-    private fun renderSfx(id: Int): ShortArray {
-        val rng = Random(id)
-        return when (id) {
-            Sfx.CAPTURE -> Buf(0.8f).apply {
-                listOf(72f, 76f, 79f, 84f).forEachIndexed { k, m -> bell(d, k * 0.06f, midi(m), 0.6f, 1f - k * 0.1f, 7f) }
-            }.toShorts(0.55f)
-            Sfx.CAUGHT -> Buf(0.7f).apply {
-                sweep(d, 0f, 300f, 1200f, 0.08f, 0.6f)
-                bell(d, 0.06f, midi(84f), 0.5f, 1f, 8f)
-                bell(d, 0.14f, midi(88f), 0.5f, 0.9f, 8f)
-            }.toShorts(0.6f)
-            Sfx.KO -> Buf(0.5f).apply {
-                bell(d, 0f, midi(76f), 0.4f, 1f, 10f)
-                bell(d, 0.08f, midi(71f), 0.4f, 0.8f, 10f)
-            }.toShorts(0.35f)
-            Sfx.MY_KO, Sfx.LOSE -> Buf(1.6f).apply {
-                listOf(76f, 72f, 69f, 64f).forEachIndexed { k, m -> bell(d, k * 0.22f, midi(m), 0.9f, 1f, 3.5f) }
-            }.toShorts(0.6f)
-            Sfx.CHIME -> Buf(0.6f).apply {
-                listOf(79f, 84f, 86f, 88f, 91f, 96f).forEachIndexed { k, m -> bell(d, k * 0.035f, midi(m), 0.35f, 0.8f, 12f) }
-            }.toShorts(0.5f)
-            Sfx.CLICK -> Buf(0.08f).apply { bell(d, 0f, 1400f, 0.08f, 1f, 50f) }.toShorts(0.3f)
-            Sfx.WIN -> Buf(2.2f).apply {
-                listOf(72f, 76f, 79f, 84f).forEachIndexed { k, m -> bell(d, k * 0.12f, midi(m), 1f, 1f, 3f) }
-                for (m in listOf(72f, 76f, 79f, 84f, 88f)) bell(d, 0.6f, midi(m), 1.5f, 0.6f, 1.8f)
-            }.toShorts(0.65f)
-            Sfx.DANGER -> Buf(0.42f).apply {
-                // lub-dub
-                sweep(d, 0f, 110f, 55f, 0.12f, 1f)
-                sweep(d, 0.16f, 95f, 50f, 0.12f, 0.75f)
-            }.toShorts(0.6f)
-            Sfx.COUNTDOWN -> Buf(0.25f).apply { bell(d, 0f, midi(81f), 0.25f, 1f, 14f) }.toShorts(0.45f)
-            Sfx.GO -> Buf(0.6f).apply {
-                bell(d, 0f, midi(88f), 0.6f, 1f, 6f)
-                bell(d, 0f, midi(81f), 0.6f, 0.5f, 6f)
-            }.toShorts(0.55f)
-            Sfx.STAR -> Buf(0.6f).apply {
-                bell(d, 0f, midi(84f), 0.6f, 1f, 6f)
-                bell(d, 0.04f, midi(91f), 0.5f, 0.5f, 8f)
-            }.toShorts(0.5f)
-            Sfx.LEAVE_HOME -> Buf(0.25f).apply { bell(d, 0f, midi(67f), 0.25f, 1f, 18f) }.toShorts(0.22f)
-            Sfx.POP -> Buf(0.7f).apply {     // rubbery pop, then a bright happy sparkle
-                sweep(d, 0f, 260f, 90f, 0.12f, 1f)
-                noise(d, 0f, 0.08f, 0.5f, rng, 45f)
-                listOf(79f, 84f, 88f, 91f).forEachIndexed { k, m -> bell(d, 0.08f + k * 0.05f, midi(m), 0.4f, 0.7f, 9f) }
-            }.toShorts(0.6f)
-            Sfx.ZOOM -> Buf(0.6f).apply {
-                sweep(d, 0f, 300f, 1400f, 0.35f, 0.8f)
-                noise(d, 0f, 0.4f, 0.35f, rng, 8f)
-                bell(d, 0.3f, midi(88f), 0.3f, 0.5f, 10f)
-            }.toShorts(0.55f)
-            Sfx.BUBBLE -> Buf(0.7f).apply {
-                listOf(0f, 0.12f, 0.22f).forEachIndexed { k, t -> sweep(d, t, 380f + k * 120f, 900f + k * 200f, 0.1f, 0.7f) }
-                bell(d, 0.35f, midi(84f), 0.35f, 0.4f, 8f)
-            }.toShorts(0.5f)
-            Sfx.YARN -> Buf(0.7f).apply {
-                listOf(72f, 76f, 79f, 76f, 81f).forEachIndexed { k, m -> bell(d, k * 0.09f, midi(m), 0.25f, 0.5f, 14f) }
-            }.toShorts(0.45f)
-            Sfx.GOLD -> Buf(1.1f).apply {
-                listOf(76f, 79f, 84f, 88f).forEachIndexed { k, m -> bell(d, k * 0.08f, midi(m), 0.7f, 0.8f, 4f) }
-                for (m in listOf(84f, 88f, 91f)) bell(d, 0.4f, midi(m), 0.7f, 0.5f, 3f)
-            }.toShorts(0.6f)
-            Sfx.PET -> Buf(0.5f).apply {     // bunny: boing
-                voice(d, 0f, 220f, 620f, 0.12f, 0.7f, 3, 0f); voice(d, 0.1f, 620f, 300f, 0.3f, 0.6f, 3, 18f)
-            }.toShorts(0.45f)
-            Sfx.PET + 1 -> Buf(0.55f).apply { // kitty: meow
-                voice(d, 0f, 480f, 760f, 0.18f, 0.6f, 6, 4f); voice(d, 0.17f, 760f, 430f, 0.3f, 0.6f, 6, 4f)
-            }.toShorts(0.42f)
-            Sfx.PET + 2 -> Buf(0.6f).apply {  // puppy: woof woof
-                for (k in 0..1) { voice(d, k * 0.24f, 300f, 150f, 0.16f, 0.9f, 8, 0f); noise(d, k * 0.24f, 0.08f, 0.35f, rng, 40f) }
-            }.toShorts(0.5f)
-            Sfx.PET + 3 -> Buf(0.4f).apply {  // fox: yip yip
-                for (k in 0..1) voice(d, k * 0.15f, 900f, 1500f, 0.09f, 0.7f, 4, 0f)
-            }.toShorts(0.4f)
-            Sfx.PET + 4 -> Buf(0.6f).apply {  // panda: munch munch + content hum
-                for (k in 0..2) noise(d, k * 0.13f, 0.07f, 0.6f, rng, 45f)
-                voice(d, 0.32f, 180f, 160f, 0.25f, 0.4f, 3, 3f)
-            }.toShorts(0.45f)
-            Sfx.PET + 5 -> Buf(0.55f).apply { // piggy: oink oink
-                for (k in 0..1) voice(d, k * 0.22f, 240f, 170f, 0.16f, 0.8f, 10, 12f)
-            }.toShorts(0.45f)
-            Sfx.PET + 6 -> Buf(0.35f).apply { // chick: cheep cheep
-                for (k in 0..1) voice(d, k * 0.13f, 2600f, 3600f, 0.07f, 0.6f, 2, 0f)
-            }.toShorts(0.35f)
-            Sfx.PET + 7 -> Buf(0.55f).apply { // frog: ribbit
-                for (k in 0..1) for (j in 0..3) voice(d, k * 0.22f + j * 0.03f, 260f, 230f, 0.025f, 0.8f, 6, 0f)
-            }.toShorts(0.45f)
-            Sfx.BOOP -> Buf(0.3f).apply {
-                sweep(d, 0f, 520f, 300f, 0.16f, 0.9f)
-                bell(d, 0.02f, midi(76f), 0.25f, 0.3f, 14f)
-            }.toShorts(0.4f)
-            Sfx.WHOOSH -> Buf(0.5f).apply {
-                noise(d, 0f, 0.45f, 0.8f, rng, 6f)
-                sweep(d, 0f, 400f, 1400f, 0.35f, 0.3f)
-            }.toShorts(0.45f)
-            else -> ShortArray(2)
-        }
-    }
-
-    // ------------------------------------------------------------ music
-
-    private class Song(val root: Int, val bpm: Float, val prog: List<Pair<Int, Boolean>>, val shaker: Boolean)
-
-    private val I = 0 to true
-    private val ii = 2 to false
-    private val iii = 4 to false
-    private val IV = 5 to true
-    private val V = 7 to true
-    private val vi = 9 to false
-
-    // upbeat tempos: bouncy, playful, never sleepy
-    private fun song(track: Int): Song = when (track) {
-        0 -> Song(60, 112f, listOf(I, vi, IV, V), true)          // menu: C
-        1 -> Song(65, 120f, listOf(I, V, vi, IV), true)          // backyard: F
-        2 -> Song(67, 116f, listOf(I, iii, IV, V), true)         // garden patch: G
-        3 -> Song(60, 108f, listOf(vi, IV, I, V), true)          // duck pond: Am
-        4 -> Song(62, 124f, listOf(I, vi, ii, V), true)          // cat café: D
-        5 -> Song(64, 118f, listOf(IV, V, iii, vi), true)        // dog park: E
-        6 -> Song(58, 122f, listOf(I, IV, vi, V), true)          // sandy beach: Bb
-        else -> Song(60, 128f, listOf(vi, IV, I, V), true)       // pet palace
-    }
-
-    private fun renderMusic(track: Int): ShortArray {
-        val s = song(track)
-        val rng = Random(track * 7919 + 13)
-        val beat = 60f / s.bpm
-        val bar = beat * 4
-        val bars = 16
-        val b = Buf(bar * bars)
-        val pent = intArrayOf(0, 2, 4, 7, 9, 12, 14, 16)
-        // An 8-bar melody, repeated so the loop feels like a song.
-        val melody = IntArray(32) { -1 }
-        var step = 2
-        for (q in 0 until 32) {
-            if (rng.nextFloat() < 0.62f || q % 4 == 0) {
-                step = (step + rng.nextInt(-2, 3)).coerceIn(0, pent.size - 1)
-                melody[q] = step
+            mixMusic(mix)
+            mixVoices(mix)
+            mixGlide(mix)
+            for (i in 0 until CHUNK) out[i] = (softClip(mix[i]) * 32000f).toInt().coerceIn(-32767, 32767).toShort()
+            track.write(out, 0, CHUNK)
+            quiet = if (busy()) 0 else quiet + CHUNK
+            if (track.underrunCount > underruns) {
+                underruns = track.underrunCount
+                track.bufferSizeInFrames = min(track.bufferCapacityInFrames, track.bufferSizeInFrames + CHUNK)
             }
         }
-        for (barIdx in 0 until bars) {
-            val (deg, major) = s.prog[barIdx % s.prog.size]
-            val chordRoot = s.root + deg
-            val triad = if (major) intArrayOf(0, 4, 7) else intArrayOf(0, 3, 7)
-            val t0 = barIdx * bar
-            // a light pad underneath
-            for (iv in triad) pad(b.d, t0, midi((chordRoot + iv - 12).toFloat()), bar, 0.04f)
-            // bouncy bass: root / octave on the eighths
-            for (k in 0 until 8) {
-                val note = chordRoot - 24 + (if (k % 2 == 0) 0 else 12) + (if (k == 6) 7 else 0)
-                bell(b.d, t0 + k * beat / 2, midi(note.toFloat()), beat * 0.45f, if (k % 2 == 0) 0.26f else 0.16f, 6f, wrap = true)
+    }
+
+    private fun softClip(x: Float) = if (abs(x) < 0.8f) x else (if (x > 0) 1f else -1f) * (0.8f + 0.2f * tanh((abs(x) - 0.8f) * 5f))
+
+    private fun switchTrack() {
+        val want = wantTrack
+        if (want == curId) return
+        val next = if (want >= 0) loops[want] else null
+        if (want >= 0 && next == null) return // still rendering: keep playing the old one meanwhile
+        if (musicGain > 0.01f && cur != null) return // fade out first
+        cur = next
+        curId = want
+        pos = 0
+        lpY = 0f
+        bank = banks[next?.key ?: 0] ?: bank // sound effects follow the new key
+    }
+
+    private fun mixMusic(mix: FloatArray) {
+        switchTrack()
+        val now = System.nanoTime()
+        val c = cur
+        var target = if (musicOn && !otherAudio && wantTrack == curId && now >= holdUntil && c != null) MUSIC_LEVEL else 0f
+        if (now < duckUntil) target *= duckDepth
+        val down = coef(if (now < holdUntil) 0.06f else 0.15f)
+        val up = coef(0.35f)
+        val slow = coef(0.25f)
+        val padTarget = if (trailing) 0.35f else 1f
+        val driveTarget = if (trailing) 1f else 0f
+        val lpTarget = if (danger) 1f - exp(-2f * PI.toFloat() * 900f / rate) else 1f
+        val beatOn = danger && sfxOn
+        for (i in 0 until CHUNK) {
+            musicGain += (target - musicGain) * (if (target < musicGain) down else up)
+            padGain += (padTarget - padGain) * slow
+            driveGain += (driveTarget - driveGain) * slow
+            lpCoef += (lpTarget - lpCoef) * slow
+            if (c == null) {
+                if (beatOn && --heartCountdown <= 0) heartbeat(i, rate * 60 / 110) // no music: a steady 110 bpm
+                continue
             }
-            // drums: kick on every beat, a clap on 2 and 4
-            for (q in 0 until 4) {
-                kick(b.d, t0 + q * beat)
-                if (q % 2 == 1) noise(b.d, t0 + q * beat, 0.12f, 0.16f, rng, 28f, wrap = true)
-            }
-            // arpeggio (eighth notes)
-            val arp = intArrayOf(0, 1, 2, 1, 2, 3, 2, 1)
-            for (k in 0 until 8) {
-                val noteIdx = arp[k]
-                val semis = if (noteIdx == 3) 12 else triad[noteIdx]
-                bell(b.d, t0 + k * beat / 2, midi((chordRoot + semis).toFloat()), beat * 1.5f, 0.07f, 5f, wrap = true)
-            }
-            // melody one octave up, with a quick pickup note now and then for bounce
-            if (barIdx >= 2) {
-                for (q in 0 until 4) {
-                    val m = melody[(barIdx % 8) * 4 + q]
-                    if (m < 0) continue
-                    bell(b.d, t0 + q * beat, midi((s.root + 12 + pent[m]).toFloat()), beat * 1.2f, 0.14f, 4.5f, wrap = true)
-                    if ((barIdx + q) % 3 == 0) {
-                        val up = pent[(m + 1).coerceAtMost(pent.size - 1)]
-                        bell(b.d, t0 + q * beat + beat / 2, midi((s.root + 12 + up).toFloat()), beat * 0.6f, 0.09f, 6f, wrap = true)
-                    }
-                }
-            }
-            if (s.shaker) for (k in 0 until 8) {
-                noise(b.d, t0 + k * beat / 2 + beat / 4, 0.05f, if (k % 2 == 1) 0.05f else 0.025f, rng, 70f, wrap = true)
-            }
+            val bar = pos / c.barLen
+            val off = pos - bar * c.barLen
+            var x = c.main[pos].toFloat()
+            val pad = c.pads[c.padOfBar[bar]]
+            x += pad[off] * padGain
+            if (off < pad.size - c.barLen) x += c.pads[c.padOfBar[(bar + MusicSynth.BARS - 1) % MusicSynth.BARS]][c.barLen + off] * padGain
+            x += c.drive[off] * driveGain
+            lpY += (x / 32768f - lpY) * lpCoef
+            mix[i] = lpY * musicGain
+            if (beatOn && off % c.beatLen == 0) heartbeat(i, 0) // the heartbeat sits on the music's beat
+            if (++pos >= c.main.size) pos = 0
         }
-        return b.toShorts(0.7f)
+    }
+
+    private fun heartbeat(at: Int, next: Int) {
+        heartCountdown = next
+        val d = bank?.get(Sfx.DANGER) ?: return
+        add(Voice(d, 0.75f, 1f, 1, at))
+    }
+
+    private fun mixVoices(mix: FloatArray) = synchronized(voices) {
+        val it = voices.iterator()
+        while (it.hasNext()) {
+            val v = it.next()
+            val last = v.data.size - 1
+            var i = min(v.delay, CHUNK)
+            v.delay -= i
+            while (i < CHUNK && v.pos < last) {
+                val k = v.pos.toInt()
+                val f = v.pos - k
+                mix[i] += (v.data[k] * (1f - f) + v.data[k + 1] * f) / 32768f * v.vol * 0.9f
+                v.pos += v.rate
+                i++
+            }
+            if (v.pos >= last) it.remove()
+        }
+    }
+
+    /** Wind while gliding: band-passed noise whose brightness and level follow your speed. */
+    private fun mixGlide(mix: FloatArray) {
+        val target = if (sfxOn) glideTarget else 0f
+        if (target == 0f && glideLevel < 1e-4f) {
+            glideLevel = 0f
+            return
+        }
+        val k = coef(0.12f)
+        for (i in 0 until CHUNK) {
+            glideLevel += (target - glideLevel) * k
+            noiseSeed = noiseSeed xor (noiseSeed shl 13)
+            noiseSeed = noiseSeed xor (noiseSeed ushr 17)
+            noiseSeed = noiseSeed xor (noiseSeed shl 5)
+            val w = noiseSeed / 2.147e9f
+            mix[i] += glideFilter.bp(w, 600f + 2400f * glideLevel, 0.6f, rate) * 0.6f * glideLevel * 0.1f
+        }
     }
 }

@@ -6,18 +6,18 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputFilter
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
-import android.text.InputFilter
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -85,7 +85,7 @@ class MainActivity : Activity() {
         Audio.musicOn = prefs.getBoolean("music", true)
         Audio.sfxOn = prefs.getBoolean("sfx", true)
         Difficulty.current = Difficulty.of(prefs.getString("difficulty", null))
-        Audio.init()
+        Audio.init(applicationContext)
         if (prefs.getInt("roster", 1) < 2) {
             // the roster shrank from 14 to 8 pets: keep everyone on their nearest pet
             prefs.edit().putInt("char", Characters.migrate(prefs.getInt("char", 0))).putInt("roster", 2).apply()
@@ -190,7 +190,8 @@ class MainActivity : Activity() {
     private fun applyRefreshRate() {
         val want = if (prefs.getBoolean("hz120", true)) 120f else 60f
         try {
-            @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
+            @Suppress("DEPRECATION")
+            val d = windowManager.defaultDisplay
             val cur = d.mode
             val best = d.supportedModes
                 .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight && it.refreshRate <= want + 1f }
@@ -334,7 +335,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (topDp * dp).toInt() })
+        addView(tv, rowParams(topDp))
         return tv
     }
 
@@ -369,7 +370,7 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = 14 * dp; setColor(Look.CREAM); setStroke((2 * dp).toInt(), Look.DEEP) }
             setPadding((14 * dp).toInt(), (12 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt())
         }
-        addView(e, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (8 * dp).toInt() })
+        addView(e, rowParams(8))
         return e
     }
 
@@ -379,7 +380,7 @@ class MainActivity : Activity() {
             textSize = 17f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        fun refresh() { value.text = "$title: ${get()}" }
+        fun refresh() { value.text = context.getString(R.string.labelled_value, title, get()) }
         fun small(s: String, act: () -> Unit) = Button(context).apply {
             text = s; textSize = 22f; setTextColor(Color.WHITE)
             background = GradientDrawable().apply { cornerRadius = 24 * dp; setColor(0x33FFFFFF) }
@@ -390,8 +391,7 @@ class MainActivity : Activity() {
         row.addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(small("+", plus), LinearLayout.LayoutParams(sz, sz))
         refresh()
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        addView(row, lp.apply { topMargin = (12 * dp).toInt() })
+        addView(row, rowParams(12))
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
@@ -457,14 +457,14 @@ class MainActivity : Activity() {
             textSize = 16f; setTextColor(Look.CREAM); gravity = Gravity.CENTER
             setPadding((24 * dp).toInt(), (24 * dp).toInt(), (24 * dp).toInt(), (24 * dp).toInt())
             background = GradientDrawable().apply { setColor(Look.TEAL); cornerRadius = 20 * dp }
-            text = "Downloading ${r.tag}…"
+            text = context.getString(R.string.update_starting, r.tag)
         }
         val dlg = AlertDialog.Builder(this).setView(status).setCancelable(false).show()
         Thread({
             try {
-                val apk = Updater.download(this, r) { p -> runOnUiThread { status.text = "Downloading ${r.tag}… $p%" } }
+                val apk = Updater.download(this, r) { p -> runOnUiThread { status.text = getString(R.string.update_downloading, r.tag, p) } }
                 runOnUiThread {
-                    status.text = "Installing…"
+                    status.text = getString(R.string.update_installing)
                     try { Updater.install(this, apk) } catch (e: Exception) { toast("Couldn't start the installer: ${e.message}") }
                     dlg.dismiss()
                 }
@@ -528,6 +528,7 @@ class MainActivity : Activity() {
             screen = "menu"
             session = null
             Audio.music(0)
+            Audio.prepare(nextArea + 1) // render the next area's song while the player is on the menu
             gameView?.pause()
             gameView = null
 
@@ -876,8 +877,11 @@ class MainActivity : Activity() {
                         gradientType = GradientDrawable.RADIAL_GRADIENT
                         gradientRadius = 120 * dp
                         setGradientCenter(0.35f, 0.3f)
-                        colors = if (k == playerChar) intArrayOf(Color.WHITE, Look.CREAM, 0xFFE9DDBF.toInt())
-                            else intArrayOf(0x40FFFFFF, 0x22FFFFFF, 0x10FFFFFF)
+                        colors = if (k == playerChar) {
+                            intArrayOf(Color.WHITE, Look.CREAM, 0xFFE9DDBF.toInt())
+                        } else {
+                            intArrayOf(0x40FFFFFF, 0x22FFFFFF, 0x10FFFFFF)
+                        }
                         if (k == playerChar) setStroke((3 * dp).toInt(), Look.SUN)
                     }
                     v.background = dome
@@ -887,7 +891,7 @@ class MainActivity : Activity() {
             Characters.emoji.indices.forEach { k ->
                 if (k % 2 == 0) {
                     row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-                    addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() })
+                    addView(row, rowParams(12))
                 }
                 val cell = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
                 val tile = PetView(context).apply {
@@ -926,7 +930,10 @@ class MainActivity : Activity() {
         val name = box.input(playerName, playerName).apply { filters = arrayOf(InputFilter.LengthFilter(12)) }
         fun toggle(label: String, key: String, def: Boolean = true, apply: (Boolean) -> Unit) {
             box.button("", 0x33FFFFFF, 48) {}.apply {
-                fun refresh() { text = "$label: ${if (prefs.getBoolean(key, def)) "on" else "off"}" }
+                fun refresh() {
+                    val state = context.getString(if (prefs.getBoolean(key, def)) R.string.setting_on else R.string.setting_off)
+                    text = context.getString(R.string.labelled_value, label, state)
+                }
                 setOnClickListener {
                     val v = !prefs.getBoolean(key, def)
                     prefs.edit().putBoolean(key, v).apply()
@@ -1026,20 +1033,23 @@ class MainActivity : Activity() {
                     }
                     alpha = if (locked) 0.75f else 1f
                     setOnClickListener {
-                        if (locked) { Audio.play(Sfx.KO, 0.5f); toast("Clear ${Levels.get(lv.id - 1).name} first 💤") }
-                        else { Audio.play(Sfx.CLICK); startLevel(lv.id) }
+                        if (locked) {
+                            Audio.play(Sfx.KO, 0.5f); toast("Clear ${Levels.get(lv.id - 1).name} first 💤")
+                        } else {
+                            Audio.play(Sfx.CLICK); startLevel(lv.id)
+                        }
                     }
                 }
                 card.addView(TextView(context).apply { text = if (locked) "🔒" else lv.emoji; textSize = 34f },
                     LinearLayout.LayoutParams((58 * dp).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT))
                 val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
                 col.addView(TextView(context).apply {
-                    text = "${lv.id + 1}. ${lv.name}"
+                    text = context.getString(R.string.area_title, lv.id + 1, lv.name)
                     textSize = 17f; setTextColor(ink); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     setShadowLayer(6f, 0f, 2f, shadow)
                 })
                 col.addView(TextView(context).apply {
-                    text = "Claim the whole yard   ${"❤️".repeat(lv.lives)}"
+                    text = context.getString(R.string.area_goal, "❤️".repeat(lv.lives))
                     textSize = 13f; setTextColor(ink); alpha = 0.85f
                 })
                 if (!locked) col.addView(TextView(context).apply {
@@ -1054,7 +1064,7 @@ class MainActivity : Activity() {
                 card.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 if (isCurrent) {
                     card.addView(TextView(context).apply {
-                        text = "Play"; textSize = 15f; setTextColor(Look.DEEP)
+                        text = context.getString(R.string.play); textSize = 15f; setTextColor(Look.DEEP)
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                         setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
                         background = GradientDrawable().apply { cornerRadius = 14 * dp; setColor(Look.SUN); setStroke((2 * dp).toInt(), Look.DEEP) }
@@ -1064,7 +1074,7 @@ class MainActivity : Activity() {
                     }
                     current = card
                 }
-                addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() })
+                addView(card, rowParams(12))
             }
             button("Back", 0x33FFFFFF) { showMenu() }
         }
@@ -1209,14 +1219,14 @@ class MainActivity : Activity() {
 
     private fun LinearLayout.lobbyRow(en: LobbyEntry) {
         val tv = TextView(context).apply {
-            text = "${Characters.emoji(en.char)}  ${en.name}"
+            text = context.getString(R.string.lobby_row, Characters.emoji(en.char), en.name)
             textSize = 18f
             setTextColor(Color.WHITE)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt())
             background = GradientDrawable().apply { cornerRadius = 14 * dp; setColor((en.color and 0xFFFFFF) or 0x99000000.toInt()) }
         }
-        addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (6 * dp).toInt() })
+        addView(tv, rowParams(6))
     }
 
     private fun broadcastLobby() {
@@ -1430,7 +1440,7 @@ class MainActivity : Activity() {
                 label("You're in!", 40f, Look.CREAM).apply { typeface = Look.script }
                 label("Waiting for the host to start…", 15f, Look.MINT)
                 clientLobbyList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                addView(clientLobbyList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (16 * dp).toInt() })
+                addView(clientLobbyList, rowParams(16))
                 button("Leave", 0x33FFFFFF) { closeNetwork(); showMenu() }
             }
         }
@@ -1457,3 +1467,9 @@ class MainActivity : Activity() {
         const val SEARCH_HINT_MS = 8000L
     }
 }
+
+/** Layout params for a child of a vertical [LinearLayout]: [width] wide, wrap-content tall, [topDp] dp below the previous one. */
+private fun ViewGroup.rowParams(topDp: Int = 0, width: Int = ViewGroup.LayoutParams.MATCH_PARENT) =
+    LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = (topDp * resources.displayMetrics.density).toInt()
+    }

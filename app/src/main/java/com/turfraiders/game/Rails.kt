@@ -182,5 +182,4 @@ class Rails(e: Engine) {
         const val STEP = 0.1f   // rail point spacing (world units)
         const val INSET = 0.35f // how far inside the edge the rail runs
     }
-
 }

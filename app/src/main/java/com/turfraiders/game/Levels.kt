@@ -11,10 +11,10 @@ class Level(
     val name: String,
     val tagline: String,
     val emoji: String,
-    val size: Int,          // map width/height in world units
+    val size: Int, // map width/height in world units
     val bots: Int,
-    val par: Float,         // seconds: finish under this for the second star
-    val skill: Float,       // bot cleverness 0..1
+    val par: Float, // seconds: finish under this for the second star
+    val skill: Float, // bot cleverness 0..1
     val skyTop: Int,
     val skyBottom: Int,
     val ground: Int,
