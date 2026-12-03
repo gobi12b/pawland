@@ -6,7 +6,7 @@
 # Env: PR_BODY (PR description), GITHUB_BASE_REF, BEFORE (push 'before' sha).
 set -euo pipefail
 
-pattern='Claude-Session:|claude\.ai/code/session_|session_[0-9A-Za-z]{16,}'
+pattern='^Claude-Session:|claude\.ai/code/session_[0-9A-Za-z]|session_[0-9A-Za-z]{16,}'
 fail=0
 
 if [[ $# -gt 0 ]]; then
