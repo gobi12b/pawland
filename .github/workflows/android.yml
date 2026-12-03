@@ -55,7 +55,7 @@ jobs:
       - name: No credential files committed
         run: scripts/ci/check-forbidden-files.sh
 
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: ${{ env.TOOLS_DIR }}
           key: ci-tools-gitleaks-${{ hashFiles('scripts/ci/install-tools.sh') }}
@@ -89,7 +89,7 @@ jobs:
         with:
           fetch-depth: 0 # ktlint gate diffs against the base branch
 
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: ${{ env.TOOLS_DIR }}
           key: ci-tools-kotlin-${{ hashFiles('scripts/ci/install-tools.sh') }}
@@ -287,7 +287,7 @@ jobs:
           cp "$mapping" "dist/pawland-$LABEL-mapping.txt"
           (cd dist && sha256sum "pawland-$LABEL.apk" > "pawland-$LABEL.apk.sha256" && cat ./*.sha256)
 
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: ${{ env.TOOLS_DIR }}
           key: ci-tools-gitleaks-${{ hashFiles('scripts/ci/install-tools.sh') }}
