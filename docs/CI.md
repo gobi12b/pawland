@@ -39,35 +39,30 @@ only run when every check passed.
 |---|---|---|
 | Push to a feature branch (`feat/*`, `fix/*`, `ci/*`, …) | all five | – |
 | Pull request into `main` | all five + source-branch/title rules (required by branch protection) | – |
-| Push to `main` (i.e. a merged PR) | all five | **`tag`**: next `vX.Y.Z` from Conventional Commits, then starts the tag's run |
-| Tag `vX.Y.Z` (from `tag`, or pushed by hand, also `vX.Y.Z-beta.1`) | all five | **versioned GitHub Release** |
+| Push to `main` (i.e. a merged PR) | all five | **`tag`** next `vX.Y.Z` → **`sign`** (approval) → **`release`** |
+| Push of a tag | – (tags start no run) | – |
 | Weekly schedule (Mon 03:23 UTC) | all five + `drift-report` | – |
-| Manual (`gh workflow run CI --ref main`) | all five + `drift-report` | `tag` (if `main` is not tagged yet) |
+| Manual (`gh workflow run CI --ref main`) | all five + `drift-report` | `tag` → `sign` → `release` (or finishes a release of the tagged HEAD) |
 
 Superseded runs on the same branch/PR are cancelled (`concurrency`); runs on `main`
-and tags are never cancelled because they publish releases.
+are never cancelled because they publish releases.
 
 ### Releases
 
-* **Automatic (`main`)**: after the checks pass on a push to `main`, the `tag` job runs
-  `scripts/ci/next-version.sh`, which reads the Conventional Commits since the last
+* **Automatic (`main`)**: on a push to `main`, `build` asks `scripts/ci/next-version.sh`
+  for the version this merge releases, from the Conventional Commits since the last
   stable tag: a breaking change (`type!:` or a `BREAKING CHANGE:` footer) bumps major
   (minor while still `0.x`), `feat` bumps minor, anything else bumps patch, so **every
-  merge to `main` is released**. It creates the tag through the API and starts CI on it
-  with `gh workflow run` (tags pushed with `GITHUB_TOKEN` don't start workflows by
-  themselves). It is idempotent: a re-run on an already tagged commit only restarts the
-  tag's run if the release is missing.
-* **Versioned** (the tag's run; you can also push a tag by hand, e.g. a beta):
-  ```
-  git tag -a v0.2.0 -m "Pawland 0.2.0" && git push origin v0.2.0
-  ```
-  CI builds with `versionName=0.2.0`, creates the release with auto-generated notes
-  (PRs/commits since the previous tag) and attaches `pawland-v0.2.0.apk`,
-  `pawland-v0.2.0.apk.sha256` and `pawland-v0.2.0-mapping.txt`. Tags with a suffix
-  (`v0.2.0-beta.1`) become pre-releases. Use only `-beta[.N]` suffixes: `versionCode`
-  and the in-app updater don't understand others (see [RELEASING.md](RELEASING.md)).
-* Publishing (`scripts/ci/publish-release.sh`) is idempotent and retries transient API
-  errors, so a failed release job can simply be re-run.
+  merge to `main` is released**. `build` compiles the APK as that version
+  (`versionName=0.2.0`). After all checks pass, `tag` creates the tag through the API,
+  `sign` re-signs the APK in the `release` environment (approval), and `release`
+  publishes `pawland-v0.2.0.apk`, `pawland-v0.2.0.apk.sha256` and
+  `pawland-v0.2.0-mapping.txt` with auto-generated notes. If two merges race for the same
+  version, the later run releases nothing and the next merge releases both.
+* Nothing is published from tags: pushing a tag by hand starts no run. There are no
+  beta pre-releases any more; test a branch with its `pawland-apk` artifact.
+* `tag` is idempotent and publishing finishes a leftover draft, so failed `sign` /
+  `release` jobs can simply be re-run (`gh run rerun <id> --failed`).
 
 ### Versioning
 
@@ -88,23 +83,25 @@ The workflow file keeps the name `android.yml` because renaming it would restart
 ### Signing
 
 `build` never sees the release key: on every ref it signs the release APK with the
-runner's throw-away debug key. On a `v*` tag the **`sign`** job (environment `release`:
-tag-only deployments, required reviewer) checks the tag is on `main`, re-signs the APK
-with `scripts/ci/sign-release.sh` (zipalign + apksigner, no Gradle, so no repository build
-code runs next to the key), fails unless exactly one signer matches
-`config/release-cert.sha256`, and attests build provenance. The secrets, all four
-required, are **environment** secrets of `release`:
+runner's throw-away debug key (`pawland-<label>-ci.apk`) and runs a **signing dry run**
+of `scripts/ci/sign-release.sh` with a throw-away key and pin, so a broken signing
+script fails on the PR. Only in a run of `main` (a merged PR), `tag` tags the commit
+and the **`sign`** job (environment `release`: deploys only from `main`, required
+reviewer) re-signs the APK with `sign-release.sh` (zipalign + apksigner from pinned
+build-tools 36.0.0, no Gradle, so no repository build code runs next to the key), fails
+unless exactly one signer matches `config/release-cert.sha256`, and attests build
+provenance. Pushing a tag starts no run. Environment configuration:
 
-| Secret | Content |
-|---|---|
-| `SIGNING_KEYSTORE_BASE64` | `base64 -w0 release.jks` |
-| `SIGNING_STORE_PASSWORD` | keystore password |
-| `SIGNING_KEY_ALIAS` | key alias |
-| `SIGNING_KEY_PASSWORD` | key password |
+| Name | Kind | Content |
+|---|---|---|
+| `SIGNING_KEYSTORE_BASE64` | secret | `base64 -w0 release.p12` |
+| `SIGNING_STORE_PASSWORD` | secret | keystore password |
+| `SIGNING_KEY_PASSWORD` | secret | key password |
+| `SIGNING_KEY_ALIAS` | variable | key alias (a variable, so it is not masked in logs) |
 
 The keystore is decoded to a private temp dir and deleted right after signing.
-`release` then publishes the signed APK as a draft, attaches all assets and only then
-publishes it; it never modifies a published release (immutable releases are on).
+`release` creates a draft, uploads all assets and only then publishes it; it never
+modifies a published release (immutable releases are on).
 
 ## What each job checks
 
@@ -158,7 +155,7 @@ this keeps credentials out of the repo.
 * Artifact `pawland-apk`: release + debug APK, SHA-256, R8 mapping (14 days; 90 on main/tags).
 
 ### `release`
-See [Releases](#releases). `contents: write` here and in `tag`; publishes only the `sign` job's output.
+See [Releases](#releases). `contents: write` here and in `tag`; publishes only the `sign` job's output of the same run.
 
 ### `drift-report` (weekly / manual)
 Compares Gradle wrapper, AGP and the newest SDK platform with what the project uses
@@ -195,11 +192,15 @@ required check; alerts show in Security → Code scanning and on PRs.
   (`security-events: write` for SARIF, `checks: write` for test annotations,
   `contents: write` only in `tag` and `release`, `actions: write` only in `tag`,
   `id-token`/`attestations: write` only in `sign`).
-* Actions are pinned to full commit SHAs (`# vX.Y.Z` comments; Dependabot updates both)
-  and the repository requires SHA pinning; CLI tools are pinned by version **and** SHA-256.
+* Actions are pinned to full commit SHAs (`# vX.Y.Z` comments; Dependabot updates both);
+  CLI tools are pinned by version **and** SHA-256. (Enforcing SHA pinning in the repo's
+  Actions settings is planned once no branch uses tag references.)
 * `v*` tags cannot be moved or deleted (ruleset `release-tags`); releases are immutable.
-  (A personal repo cannot exempt GitHub Actions from a tag *creation* rule, so creation is
-  gated by the `release` environment approval and the on-`main` check instead.)
+  Tags trigger nothing: signing and publishing run only in `main` runs, whose workflow
+  code went through a PR, and wait for the `release` environment approval.
+* Build-time dependency advisories: Gradle deps are in the dependency graph; vulnerable
+  transitive build-classpath libraries are raised to patched versions by the security
+  floors in `settings.gradle.kts` (never lowered; remove an entry when AGP catches up).
 * Gradle dependencies are submitted to the dependency graph daily
   (`dependency-submission.yml`), so Dependabot alerts cover AGP/Gradle/JUnit too.
 * Fork PRs get a read-only token, so SARIF upload is skipped for them.

@@ -3,8 +3,10 @@
 #
 #   sign-release.sh dist/pawland-vX.Y.Z.apk
 #
-# Env (from the `release` environment's secrets): KEYSTORE_B64, STORE_PW,
-# KEY_ALIAS, KEY_PW. Fails closed: a missing secret, a second signer or a
+# Env (from the `release` environment): KEYSTORE_B64, STORE_PW, KEY_ALIAS,
+# KEY_PW. Optional: BUILD_TOOLS_VERSION (default 36.0.0, as android-setup),
+# RELEASE_CERT_SHA256 to override the pin, for the build job's dry run only
+# (refused in the `sign` job). Fails closed: a missing secret, a second signer or a
 # certificate other than the one pinned in config/release-cert.sha256 stops
 # the release (an APK signed with any other key would not install as an update).
 # Rewrites the APK in place and regenerates its .sha256 file.
@@ -20,10 +22,22 @@ if (( ${#missing[@]} )); then
   exit 1
 fi
 
-expected=$(tr -d ' \n' < "$(dirname "$0")/../../config/release-cert.sha256" | tr 'A-F' 'a-f')
+if [[ -n ${RELEASE_CERT_SHA256:-} ]]; then
+  [[ ${GITHUB_JOB:-} != sign ]] || { echo "::error::RELEASE_CERT_SHA256 must not be set in the sign job"; exit 1; }
+  expected=$RELEASE_CERT_SHA256
+else
+  expected=$(tr -d ' \n' < "$(dirname "$0")/../../config/release-cert.sha256")
+fi
+expected=$(tr 'A-F' 'a-f' <<<"$expected")
 [[ $expected =~ ^[0-9a-f]{64}$ ]] || { echo "::error::config/release-cert.sha256 is not a SHA-256 hex digest"; exit 1; }
 
-BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+# Pinned build-tools: apksigner's output format changes between versions.
+BT="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION:-36.0.0}"
+if [[ ! -x $BT/apksigner ]]; then
+  SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+  yes | "$SDKM" --licenses >/dev/null || true
+  "$SDKM" "build-tools;${BUILD_TOOLS_VERSION:-36.0.0}" >/dev/null
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 umask 077

@@ -1,10 +1,14 @@
 # Pawland CI/CD — see docs/CI.md for the full description.
 #
 #   validate ────────┐
-#   static-analysis ─┤      main:   tag      (next vX.Y.Z from Conventional Commits,
-#   lint ────────────┼──►            pushes the tag and starts the tag's run)
-#   test ────────────┤      v* tag: release  (versioned GitHub Release)
-#   build ───────────┘      v* tag: sign     (release env: approval + key; no Gradle)
+#   static-analysis ─┤      main only (merged PRs):
+#   lint ────────────┼──►  tag      next vX.Y.Z from Conventional Commits
+#   test ────────────┤      sign     environment `release` (approval + key; no Gradle)
+#   build ───────────┘      release  GitHub Release (draft → publish, immutable)
+#
+# Signing and publishing happen only in a run of the protected `main` branch,
+# so the release key only ever meets reviewed workflow code. Pushing a tag by
+# hand starts nothing.
 #
 # (The file keeps its original name so github.run_number — used as versionCode —
 #  keeps increasing.)
@@ -13,7 +17,6 @@ name: CI
 on:
   push:
     branches: ["**"]
-    tags: ["v*.*.*"]
   pull_request:
     branches: [main]
   schedule:
@@ -267,30 +270,38 @@ jobs:
       version_name: ${{ steps.version.outputs.name }}
       version_code: ${{ steps.version.outputs.code }}
       label: ${{ steps.version.outputs.label }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # tags, for the version name
       - uses: ./.github/actions/android-setup
 
+      # main (push / manual run): the version this merge will be released as —
+      # the tag already on HEAD (re-run) or the next one from the commits.
+      # Everything else: a build label that never looks like a release.
       - name: Compute version
         id: version
         run: |
-          if [[ $GITHUB_REF == refs/tags/v* ]]; then
-            [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] \
-              || { echo "::error::Tag $GITHUB_REF_NAME is not vMAJOR.MINOR.PATCH[-pre]"; exit 1; }
-            name=${GITHUB_REF_NAME#v}; label=$GITHUB_REF_NAME
+          tag=""
+          if [[ $GITHUB_REF == refs/heads/main && $GITHUB_EVENT_NAME =~ ^(push|workflow_dispatch)$ ]]; then
+            tag=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | grep -v -- - | head -1 || true)
+            [[ -n $tag ]] || tag=$(VERBOSE=1 scripts/ci/next-version.sh HEAD)
+          fi
+          if [[ -n $tag ]]; then
+            name=${tag#v}; label=$tag
           else
             last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo v0.0.0)
             name="${last#v}-build.$GITHUB_RUN_NUMBER+$(git rev-parse --short HEAD)"; label="build-$GITHUB_RUN_NUMBER"
           fi
           code=$GITHUB_RUN_NUMBER
-          { echo "name=$name"; echo "code=$code"; echo "label=$label"; } >> "$GITHUB_OUTPUT"
-          echo "versionName=$name versionCode=$code" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "name=$name"; echo "code=$code"; echo "label=$label"; echo "release_tag=$tag"; } >> "$GITHUB_OUTPUT"
+          echo "versionName=$name versionCode=$code release_tag=${tag:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # No signing secrets here: this job runs the repository's Gradle code on
       # every branch. The release APK is signed with the runner's throw-away
-      # debug key; only the tag-only `sign` job (no Gradle) applies the real key.
+      # debug key (named *-ci.apk); only the `sign` job (main, no Gradle)
+      # applies the real key.
       - name: Build debug + release APKs
         run: >
           ./gradlew assembleDebug assembleRelease
@@ -302,12 +313,27 @@ jobs:
           LABEL: ${{ steps.version.outputs.label }}
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/pawland-$LABEL.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/pawland-$LABEL-ci.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "dist/pawland-$LABEL-debug.apk"
           mapping=app/build/outputs/mapping/release/mapping.txt
           [[ -s $mapping ]] || { echo "::error::R8 mapping file missing: $mapping"; exit 1; }
           cp "$mapping" "dist/pawland-$LABEL-mapping.txt"
-          (cd dist && sha256sum "pawland-$LABEL.apk" > "pawland-$LABEL.apk.sha256" && cat ./*.sha256)
+          (cd dist && sha256sum "pawland-$LABEL-ci.apk" > "pawland-$LABEL-ci.apk.sha256" && cat ./*.sha256)
+
+      # Same script as the real `sign` job, with a throw-away key and pin, so a
+      # broken signing script fails here (on PRs) instead of on release day.
+      - name: Signing dry run (throw-away key)
+        env:
+          LABEL: ${{ steps.version.outputs.label }}
+        run: |
+          d=$(mktemp -d)
+          keytool -genkeypair -keystore "$d/dry.p12" -storetype PKCS12 -storepass dryrun-pass \
+            -alias dry -keyalg RSA -keysize 2048 -validity 1 -dname CN=dry-run -noprompt
+          cp "dist/pawland-$LABEL-ci.apk" "$d/dry.apk"
+          RELEASE_CERT_SHA256=$(keytool -exportcert -keystore "$d/dry.p12" -storepass dryrun-pass -alias dry | sha256sum | cut -d' ' -f1) \
+          KEYSTORE_B64=$(base64 -w0 "$d/dry.p12") STORE_PW=dryrun-pass KEY_PW=dryrun-pass KEY_ALIAS=dry \
+            scripts/ci/sign-release.sh "$d/dry.apk"
+          rm -rf "$d"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -318,7 +344,7 @@ jobs:
         run: scripts/ci/install-tools.sh gitleaks >> "$GITHUB_PATH"
 
       - name: APK size budget, apkanalyzer summary, secret scan of APK
-        run: scripts/ci/apk-report.sh "dist/pawland-${{ steps.version.outputs.label }}.apk" "$APK_BUDGET_KB"
+        run: scripts/ci/apk-report.sh "dist/pawland-${{ steps.version.outputs.label }}-ci.apk" "$APK_BUDGET_KB"
 
       - name: Upload APKs + R8 mapping
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -326,7 +352,7 @@ jobs:
           name: pawland-apk
           path: dist/
           if-no-files-found: error
-          retention-days: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 90 || 14 }}
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 14 }}
 
   # ---------------------------------------------------------------------------
   # Weekly / manual: report toolchain drift (does not fail the run).
@@ -343,21 +369,21 @@ jobs:
         run: scripts/ci/drift-report.sh >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
-  # Push to main (= a merged PR): tag the commit with the next semantic version
-  # derived from the Conventional Commits since the last tag, then start CI on
-  # that tag. Tags pushed with GITHUB_TOKEN start no workflow by themselves, but
-  # a workflow_dispatch does, so the tag gets its own run that publishes the release.
+  # main only (a merged PR, or a manual run on main): tag the commit with the
+  # version the build was made for. If another merge took that version first,
+  # nothing is released from this run (the next merge releases everything).
   tag:
     name: tag
     needs: [validate, static-analysis, lint, test, build]
     if: >
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      github.ref == 'refs/heads/main'
+      github.ref == 'refs/heads/main' && needs.build.outputs.release_tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write # create the tag
-      actions: write # start the tag's CI run
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     concurrency:
       group: tag-main
       cancel-in-progress: false
@@ -365,42 +391,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # history + tags for the version calculation
-      - name: Tag the next version and start its release run
+          persist-credentials: false
+      - name: Tag this commit
+        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
+          WANT: ${{ needs.build.outputs.release_tag }}
         run: |
-          tag=$(git tag --points-at "$GITHUB_SHA" --list 'v[0-9]*.[0-9]*.[0-9]*' | grep -v -- - | head -1 || true)
-          if [[ -z $tag ]]; then
-            tag=$(VERBOSE=1 scripts/ci/next-version.sh "$GITHUB_SHA")
-            [[ -n $tag ]] || { echo "No commits since the last tag; nothing to release."; exit 0; }
-            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-              echo "::notice title=Tag::$tag already exists on another commit (a newer main was tagged first); nothing to do."
-              exit 0
-            fi
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
-            echo "Created tag $tag on $GITHUB_SHA"
+          git fetch --tags --force origin
+          have=$(git tag --points-at "$GITHUB_SHA" --list 'v[0-9]*.[0-9]*.[0-9]*' | grep -v -- - | head -1 || true)
+          if [[ -n $have ]]; then
+            [[ $have == "$WANT" ]] || { echo "::error::$GITHUB_SHA is tagged $have but was built as $WANT"; exit 1; }
+            echo "$GITHUB_SHA is already tagged $have (re-run)"
+          elif git rev-parse -q --verify "refs/tags/$WANT" >/dev/null; then
+            echo "::notice title=Not released::$WANT was taken by another commit while this run was building; the next merge releases these changes."
+            exit 0
           else
-            echo "$GITHUB_SHA is already tagged $tag"
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$WANT" -f sha="$GITHUB_SHA" >/dev/null
+            echo "Created tag $WANT on $GITHUB_SHA"
           fi
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $tag already exists."
-          else
-            gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
-            echo "Started the CI run for $tag."
-          fi
-          echo "### Tagged [\`$tag\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag) — its run publishes the release" >> "$GITHUB_STEP_SUMMARY"
+          echo "tag=$WANT" >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------------------
-  # Tag runs only: re-sign the release APK with the real key. The key lives only
-  # in the `release` environment (tag-only, needs approval) and this job runs no
-  # repository build code: it checks the tag is on main, signs with apksigner,
-  # checks the signer against the pinned certificate and attests provenance.
+  # Re-sign the release APK with the real key. The key lives only in the
+  # `release` environment (deploys only from main, needs approval), and this
+  # job runs no repository build code: it signs with apksigner, checks the
+  # signer against the pinned certificate and attests provenance.
   sign:
     name: sign
-    needs: [validate, static-analysis, lint, test, build]
-    if: >
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      startsWith(github.ref, 'refs/tags/v')
+    needs: [build, tag]
+    if: needs.tag.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
@@ -408,16 +428,19 @@ jobs:
       contents: read
       id-token: write # build provenance
       attestations: write # build provenance
+    env:
+      LABEL: ${{ needs.build.outputs.label }}
     steps:
+      - name: Only from main
+        run: |
+          [[ $GITHUB_REF == refs/heads/main ]] || { echo "::error::sign runs only on main, not $GITHUB_REF"; exit 1; }
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # main's history for the ancestry check
+          sparse-checkout: |
+            scripts/ci
+            config
           persist-credentials: false
-
-      - name: Tag must be on main
-        run: |
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
-            { echo "::error title=Tag not on main::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main; refusing to sign."; exit 1; }
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -428,10 +451,11 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           STORE_PW: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_ALIAS: ${{ vars.SIGNING_KEY_ALIAS }}
           KEY_PW: ${{ secrets.SIGNING_KEY_PASSWORD }}
-          LABEL: ${{ needs.build.outputs.label }}
-        run: scripts/ci/sign-release.sh "dist/pawland-$LABEL.apk"
+        run: |
+          mv "dist/pawland-$LABEL-ci.apk" "dist/pawland-$LABEL.apk"
+          scripts/ci/sign-release.sh "dist/pawland-$LABEL.apk"
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
@@ -449,19 +473,17 @@ jobs:
           retention-days: 90
 
   # ---------------------------------------------------------------------------
-  # Tag run (started by the `tag` job above): publish the signed APK.
+  # Publish the signed APK as the GitHub Release of the new tag.
   release:
     name: release
-    needs: [build, sign]
-    if: >
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      startsWith(github.ref, 'refs/tags/v')
+    needs: [build, tag, sign]
+    if: needs.tag.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write # create/update the release
     concurrency:
-      group: release-${{ github.ref }}
+      group: release-${{ needs.tag.outputs.tag }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -477,6 +499,7 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
           LABEL: ${{ needs.build.outputs.label }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
           VERSION_CODE: ${{ needs.build.outputs.version_code }}

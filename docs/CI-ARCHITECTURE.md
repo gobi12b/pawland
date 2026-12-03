@@ -25,7 +25,7 @@ C4Context
     System(pipeline, "Pawland CI/CD", "GitHub Actions workflows: checks, builds, signs and publishes the APK")
 
     System_Ext(repo, "GitHub repository", "gobi12b/pawland: branches, tags, protected main")
-    System_Ext(releases, "GitHub Releases", "versioned vX.Y.Z releases (one per merge to main) and -beta pre-releases")
+    System_Ext(releases, "GitHub Releases", "immutable vX.Y.Z releases, one per merge to main")
     System_Ext(scanning, "GitHub code scanning", "SARIF alerts from gitleaks, ktlint, detekt, Lint, CodeQL")
     System_Ext(dependabot, "Dependabot", "Weekly update PRs for Actions and Gradle")
     System(app, "Pawland app", "Android game with built-in Updater")
@@ -82,7 +82,7 @@ C4Container
 ## Level 3: Components of the `CI` workflow
 
 Each job is a component. The five checks share no state and run in parallel.
-`tag` (on `main`) and `release` (on tags) need all of them.
+`tag`, then `sign` and `release`, run only on `main` and need all of them.
 
 ```mermaid
 flowchart LR
@@ -91,7 +91,7 @@ flowchart LR
     classDef store fill:#999,stroke:#6b6b6b,color:#fff
     classDef ext fill:#f5f5f5,stroke:#999,color:#333,stroke-dasharray:4 3
 
-    trig(["push · pull_request · tag v*.*.* · schedule · workflow_dispatch"]):::ext
+    trig(["push · pull_request · schedule · workflow_dispatch"]):::ext
 
     subgraph CI["CI workflow (android.yml)"]
         direction LR
@@ -100,11 +100,12 @@ flowchart LR
             static["static-analysis<br/><small>ktlint (changed lines) · detekt (baseline)</small>"]:::job
             lint["lint<br/><small>Android Lint (baseline)</small>"]:::job
             test["test<br/><small>JUnit unit tests</small>"]:::job
-            build["build<br/><small>version · sign · debug+release APK · 300 KB budget · APK secret scan</small>"]:::job
+            build["build<br/><small>version · debug+release APK · signing dry run · 300 KB budget · APK secret scan</small>"]:::job
         end
         drift["drift-report<br/><small>schedule / manual only</small>"]:::cond
-        tag["tag<br/><small>main only: next semver from Conventional Commits<br/>contents + actions: write</small>"]:::cond
-        release["release<br/><small>v* tag runs only<br/>contents: write</small>"]:::cond
+        tag["tag<br/><small>main only: tags the built version<br/>contents: write</small>"]:::cond
+        sign["sign<br/><small>env release: main only + approval<br/>apksigner · pinned cert · provenance</small>"]:::cond
+        release["release<br/><small>draft → publish (immutable)<br/>contents: write</small>"]:::cond
     end
 
     art[("artifact<br/>pawland-apk")]:::store
@@ -113,10 +114,10 @@ flowchart LR
 
     trig --> checks
     trig -.-> drift
-    validate & static & lint & test & build ==>|needs all green| tag & release
-    tag -.->|creates vX.Y.Z,<br/>gh workflow run --ref vX.Y.Z| trig
-    build -->|APK, .sha256, mapping| art
-    art --> release
+    validate & static & lint & test & build ==>|needs all green| tag
+    tag --> sign --> release
+    build -->|CI-signed APK, mapping| art
+    art --> sign
     release -->|publish-release.sh| rel
     validate & static & lint -.->|SARIF| sarif
 ```
@@ -140,11 +141,8 @@ flowchart LR
     E2["Pull request into main"]:::ev --> C2["CI: 5 required checks"]:::wf --> M["merge allowed"]:::none
     E2 --> Q2["CodeQL"]:::wf
 
-    E3["Push to main<br/>(merged PR / manual run)"]:::ev --> C3["CI: 5 checks"]:::wf --> R1["tag → next vX.Y.Z<br/>starts the tag run"]:::out
+    E3["Push to main<br/>(merged PR / manual run)"]:::ev --> C3["CI: 5 checks"]:::wf --> R1["tag vX.Y.Z → sign (approval)<br/>→ release vX.Y.Z"]:::out
     E3 --> Q3["CodeQL"]:::wf
-
-    R1 -.-> E4
-    E4["Tag vX.Y.Z (from tag job)<br/>or vX.Y.Z-beta.N (by hand)"]:::ev --> C4["CI: 5 checks"]:::wf --> R2["release → vX.Y.Z<br/>(-beta → pre-release)"]:::out
 
     E5["Weekly schedule (Mon)"]:::ev --> C5["CI: 5 checks + drift-report"]:::wf
     E5 --> Q5["CodeQL"]:::wf
@@ -154,14 +152,14 @@ flowchart LR
 |---|---|---|---|---|
 | Push to a branch | ✔ | – | – | – |
 | PR into `main` (from `<type>/<topic>`) | ✔ (required) | ✔ | – | – |
-| Push to `main` | ✔ | ✔ | – | `tag`: next `vX.Y.Z`, starts the tag's run |
-| Tag `vX.Y.Z` / `vX.Y.Z-beta.N` | ✔ | – | – | versioned release (`-beta` → pre-release) |
+| Push to `main` | ✔ | ✔ | – | `tag` → `sign` (approval) → `release` `vX.Y.Z` |
+| Push of a tag | – | – | – | – (tags start no run) |
 | Weekly schedule | ✔ | ✔ | ✔ | – |
-| Manual `gh workflow run CI --ref main` | ✔ | – | ✔ | `tag` (if untagged) |
+| Manual `gh workflow run CI --ref main` | ✔ | – | ✔ | `tag` → `sign` → `release` |
 | Dependabot | its PR runs like any PR | ✔ | – | – |
 
-Superseded runs on the same branch or PR are cancelled. Runs on `main` and on tags are
-never cancelled, because they publish releases.
+Superseded runs on the same branch or PR are cancelled. Runs on `main` are never
+cancelled, because they publish releases.
 
 ### Feature work: push and pull request
 
@@ -210,33 +208,31 @@ sequenceDiagram
     Dev->>Repo: Merge PR (feat/pet-hats → main)
     Repo->>CI: push (main), never cancelled
     CI->>CI: 5 checks (cache entries written from main)
-    CI->>CI: tag job: next-version.sh reads commits since v0.7.3 → feat → v0.8.0
-    CI->>Repo: create tag v0.8.0 on the merge commit (API)
-    CI->>CI: gh workflow run CI --ref v0.8.0
-    Note over CI: tags made with GITHUB_TOKEN trigger no push run, a dispatch does
+    CI->>CI: build: next-version.sh reads commits since v0.7.3 → feat → v0.8.0, builds versionName 0.8.0
+    CI->>Repo: tag job: create tag v0.8.0 on the merge commit (API)
+    Note over CI: the tag starts no run; the same main run continues
 ```
 
-### Tag: versioned release
+### Same run: sign and release
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Dev as Developer
-    participant CI as CI workflow
+    actor Dev as Maintainer
+    participant CI as CI workflow (main run)
+    participant Env as Environment "release"
     participant Rel as GitHub Releases
     participant App as Pawland app (Updater)
 
-    CI->>CI: run on tag v0.8.0 (workflow_dispatch from the tag job, or a beta tag pushed by hand)
-    CI->>CI: build: check tag format, versionName 0.8.0, versionCode 80099
-    CI->>CI: 5 checks green → release job (contents: write)
-    alt release does not exist yet
-        CI->>Rel: gh release create v0.8.0 --generate-notes
-    else re-run
-        CI->>Rel: gh release upload --clobber (idempotent)
-    end
-    Note over Rel: "-beta" suffix → pre-release, otherwise Latest
-    Dev->>Rel: download, sha256sum -c, apksigner, adb install
-    App->>Rel: list releases, newest v* / -beta with an APK
+    CI->>Env: sign job requests the release environment (main only)
+    Env->>Dev: Review deployments
+    Dev->>Env: Approve (after checking it is the expected merge on main)
+    Env->>CI: SIGNING_* secrets
+    CI->>CI: sign: apksigner (no Gradle) → exactly 1 signer = config/release-cert.sha256 → provenance attestation
+    CI->>Rel: release: create draft v0.8.0, upload APK + .sha256 + mapping, publish
+    Note over Rel: published releases are immutable
+    Dev->>Rel: download, sha256sum -c, apksigner, gh attestation verify, adb install
+    App->>Rel: list releases, newest v* with an APK
     App->>App: newer than installed? → download → system installer asks player
 ```
 
