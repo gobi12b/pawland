@@ -14,6 +14,7 @@ import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sign
 import kotlin.math.sin
@@ -598,6 +599,8 @@ class PetPainter {
  * jump + spin with a sparkle burst (when it's picked). Optionally sits on a round ID tag.
  */
 class PetView(ctx: Context) : android.view.View(ctx) {
+    private companion object { const val SHAKE_MS = 2000f }
+
     var kind = 0
         set(v) { field = v; accent = PET_COLORS[v.coerceIn(0, PET_COLORS.size - 1)]; invalidate() }
     var accent = PET_COLORS[0]
@@ -607,8 +610,20 @@ class PetView(ctx: Context) : android.view.View(ctx) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val t0 = android.os.SystemClock.uptimeMillis()
     private var jumpStart = -1L
+    private var shakeStart = -1L
+    private val notes = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val cheek = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bootyPath = Path()
+    private val cheekPath = Path()
 
-    fun celebrate() { jumpStart = android.os.SystemClock.uptimeMillis(); invalidate() }
+    fun celebrate() { shakeStart = -1; jumpStart = android.os.SystemClock.uptimeMillis(); invalidate() }
+
+    /** Turn around, shake that booty to a couple of music notes, and turn back (~2 s). */
+    fun shakeBooty() {
+        if (jumpStart > 0 || shakeStart > 0) return
+        shakeStart = android.os.SystemClock.uptimeMillis()
+        invalidate()
+    }
 
     override fun onDraw(c: Canvas) {
         val now = android.os.SystemClock.uptimeMillis()
@@ -619,8 +634,82 @@ class PetView(ctx: Context) : android.view.View(ctx) {
         val h = height.toFloat()
         if (tag != 0) Look.drawRoundTag(c, w / 2, h / 2 + w * 0.05f, w / 2f * 0.84f, tag, fill)
         val sz = w * (if (tag != 0) 0.4f else 0.44f)
-        painter.draw(c, kind, w / 2, h / 2 + sz * (if (tag != 0) 0.8f else 0.9f), sz, accent, 0.45f, 0.9f, 0f, 0f, time,
-            shadow = true, jump = jump, dance = dance)
+        val foot = h / 2 + sz * (if (tag != 0) 0.8f else 0.9f)
+        var hx = 0.45f
+        var hy = 0.9f
+        c.save()
+        if (shakeStart > 0) {
+            val p = (now - shakeStart) / SHAKE_MS
+            if (p >= 1f) {
+                shakeStart = -1
+            } else {
+                // swing round to show the back, wiggle, swing back (turning ≤ 0.4 s each way)
+                fun ease(v: Float) = v.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+                val turn = Math.PI.toFloat() * (ease(p / 0.18f) - ease((p - 0.82f) / 0.18f))
+                val base = atan2(0.45f, 0.9f)
+                hx = sin(base + turn)
+                hy = cos(base + turn)
+                // three hip wiggles (~2.3 Hz, inside the comfort guard), swelling in and out
+                val q = ((p - 0.18f) / 0.64f).coerceIn(0f, 1f)
+                val amp = (if (Comfort.reduce) 0.35f else 1f) * sin(q * Math.PI.toFloat())
+                val wig = sin(q * Math.PI.toFloat() * 2 * 3) * amp
+                c.rotate(wig * 11f, w / 2, foot)
+                c.translate(wig * sz * 0.07f, 0f)
+                c.scale(1f, 1f - abs(wig) * 0.05f, w / 2, foot)
+                if (q > 0f && q < 1f) {
+                    notes.textSize = sz * 0.32f
+                    for (k in 0 until 2) {
+                        val f = (q * 1.6f + k * 0.5f) % 1f
+                        notes.alpha = (sin(f * Math.PI.toFloat()) * 255).toInt()
+                        val side = if (k == 0) -1 else 1
+                        c.drawText(if (k == 0) "🎵" else "🎶", w / 2 + side * sz * (0.7f + f * 0.2f), foot - sz * (1.3f + f * 0.6f), notes)
+                    }
+                }
+            }
+        }
+        painter.draw(c, kind, w / 2, foot, sz, accent, hx, hy, 0f, 0f, time, shadow = true, jump = jump, dance = dance)
+        if (shakeStart > 0 && hy < -0.2f) drawBooty(c, w / 2, foot, sz, (-hy - 0.2f) / 0.8f, now)
+        c.restore()
         if (isShown) postInvalidateOnAnimation()
+    }
+
+    /**
+     * The cartoon booty seen from behind: two round cheeks in the pet's fur that puff up as it
+     * turns away ([back] 0..1) and jiggle in turn with the wiggle.
+     */
+    private fun drawBooty(c: Canvas, cx: Float, foot: Float, sz: Float, back: Float, now: Long) {
+        val k = Math.floorMod(kind, Species.fur.size)
+        val fur = Species.fur[k]
+        val p = ((now - shakeStart) / SHAKE_MS - 0.18f) / 0.64f
+        val swell = back * (1f + 0.35f * sin(p.coerceIn(0f, 1f) * Math.PI.toFloat())) // bigger mid-shake
+        val jig = sin(p.coerceIn(0f, 1f) * Math.PI.toFloat() * 6) * 0.12f
+        val r = sz * 0.2f * swell
+        val y = foot - sz * 0.26f
+        val f = if (fur == 0xFFFFFFFF.toInt() || fur == 0xFFFFF7FA.toInt()) 0.62f else 0.55f
+        val ink = android.graphics.Color.rgb(
+            (android.graphics.Color.red(fur) * f).toInt(), (android.graphics.Color.green(fur) * f).toInt(), (android.graphics.Color.blue(fur) * f).toInt(),
+        )
+        // both cheeks as one shape, so the outline runs round the outside only
+        bootyPath.reset()
+        for (side in intArrayOf(-1, 1)) {
+            cheekPath.reset()
+            cheekPath.addCircle(cx + side * r * 0.78f, y, r * (1f + side * jig), Path.Direction.CW)
+            bootyPath.op(cheekPath, Path.Op.UNION)
+        }
+        cheek.style = Paint.Style.FILL
+        cheek.color = fur
+        c.drawPath(bootyPath, cheek)
+        cheek.color = 0x55FFFFFF // a little shine on each cheek
+        for (side in intArrayOf(-1, 1)) {
+            val rr = r * (1f + side * jig)
+            c.drawCircle(cx + side * r * 0.78f - rr * 0.3f, y - rr * 0.35f, rr * 0.28f, cheek)
+        }
+        cheek.style = Paint.Style.STROKE
+        cheek.strokeWidth = sz * 0.035f
+        cheek.strokeCap = Paint.Cap.ROUND
+        cheek.color = ink
+        c.drawPath(bootyPath, cheek)
+        c.drawLine(cx, y - r * 0.45f, cx, y + r * 0.7f, cheek) // the crease
+        cheek.style = Paint.Style.FILL
     }
 }
