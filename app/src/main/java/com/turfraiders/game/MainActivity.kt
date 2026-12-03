@@ -673,19 +673,18 @@ class MainActivity : Activity() {
             })
             paintArea()
 
-            // a gentle wiggle every few seconds says "tap me" (≤1 Hz; off with reduced motion)
-            if (!Comfort.reduce) {
-                val wiggle = object : Runnable {
-                    override fun run() {
-                        if (screen != "menu") return
-                        hero.animate().rotation(5f).setDuration(220).withEndAction {
-                            hero.animate().rotation(-5f).setDuration(440).withEndAction { hero.animate().rotation(0f).setDuration(220).start() }.start()
-                        }.start()
-                        hero.postDelayed(this, 5000)
+            // every few seconds your pet turns round and shakes its booty (smaller with reduced motion)
+            val boogie = object : Runnable {
+                override fun run() {
+                    if (screen != "menu") return
+                    if (hero.isShown) {
+                        hero.shakeBooty()
+                        Audio.play(Sfx.PET + playerChar, 0.35f)
                     }
+                    hero.postDelayed(this, 6000)
                 }
-                hero.postDelayed(wiggle, 2500)
             }
+            hero.postDelayed(boogie, 2000)
         }
 
         /** Tap the pet: the next one hops on. */
