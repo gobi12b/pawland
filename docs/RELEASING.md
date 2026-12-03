@@ -3,8 +3,9 @@
 Releases are **automatic**. Work happens on feature branches, lands on `main` through
 pull requests, and every merge to `main` is tagged with the next semantic version,
 worked out from the [Conventional Commits](https://www.conventionalcommits.org/) since
-the last tag. The tag gets its own CI run, which runs every check, builds and signs the
-APK and publishes the GitHub Release. Nothing is tagged, built or uploaded by hand.
+the last tag. That same `main` run builds the APK, tags the commit, signs the APK (after
+your approval) and publishes the GitHub Release. Nothing is tagged, built or uploaded by
+hand, and pushing a tag by hand starts nothing.
 
 Diagrams of the whole pipeline: [CI-ARCHITECTURE.md](CI-ARCHITECTURE.md).
 Job-by-job details: [CI.md](CI.md).
@@ -69,16 +70,19 @@ gitGraph
    ```
 4. **Wait for the five required checks** (`validate`, `static-analysis`, `lint`,
    `test`, `build`), then merge the PR.
-5. **The release happens by itself:** the `main` run tags the merge commit (e.g.
-   `v0.8.0`) and starts the tag's run, whose `release` job publishes `Pawland v0.8.0`
-   with generated notes and attaches:
+5. **Approve the release:** the `main` run builds the APK as `0.8.0`, tags the merge
+   commit `v0.8.0`, and its `sign` job waits for approval in the `release` environment.
+   Check the run is for the merge you expect (`main`, the PR's merge commit), then
+   **Review deployments → release → Approve** (or
+   `gh api -X POST repos/gobi12b/pawland/actions/runs/<run-id>/pending_deployments …`).
+   `release` then publishes `Pawland v0.8.0` with generated notes and attaches:
    * `pawland-v0.8.0.apk`
    * `pawland-v0.8.0.apk.sha256`
    * `pawland-v0.8.0-mapping.txt` (R8 mapping, to de-obfuscate crash stack traces)
 
    Watch it:
    ```sh
-   gh run watch "$(gh run list --branch v0.8.0 --workflow CI --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
+   gh run watch "$(gh run list --branch main --workflow CI --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
    ```
 6. **Verify the published APK:**
    ```sh
@@ -87,7 +91,7 @@ gitGraph
    BT=~/Android/Sdk/build-tools/36.0.0
    JAVA_HOME=/snap/android-studio/current/jbr PATH=$JAVA_HOME/bin:$PATH \
      $BT/apksigner verify --print-certs pawland-v0.8.0.apk | grep SHA-256   # must equal config/release-cert.sha256
-   gh attestation verify pawland-v0.8.0.apk -R gobi12b/pawland              # built by this repo's CI at the tag
+   gh attestation verify pawland-v0.8.0.apk -R gobi12b/pawland              # built by this repo's CI on main
    $BT/aapt2 dump badging pawland-v0.8.0.apk | head -1                       # versionName / versionCode
    ```
 7. **Install it on a phone** and launch it:
@@ -117,24 +121,26 @@ gitGraph
 
 ## Signing
 
-Only the tag run's `sign` job touches the release key (see [CI.md → Signing](CI.md#signing)).
-The four `SIGNING_*` secrets live in the **`release` environment**, which deploys only from
-`v*.*.*` tags and waits for the maintainer's approval: **approve it under the run's
-"Review deployments"** for the release to be published.
+Only the `sign` job of a `main` run touches the release key (see
+[CI.md → Signing](CI.md#signing)). The key's secrets (`SIGNING_KEYSTORE_BASE64`,
+`SIGNING_STORE_PASSWORD`, `SIGNING_KEY_PASSWORD`; the alias is the variable
+`SIGNING_KEY_ALIAS`) live in the **`release` environment**, which deploys only from `main`
+and waits for the maintainer's approval.
 
 Every release must be signed with the **same** key, otherwise Android refuses to install
 it over an existing install. Its certificate is pinned in `config/release-cert.sha256`
 (`d602b701…8295a5`); `sign` fails if the secrets are missing or the APK ends up signed by
-anything else. The keystore is kept outside `~/.android` with a strong password and
-offline encrypted backups; losing it means no update can ever be shipped again.
+anything else. Keep the keystore outside `~/.android`, its password in a password manager
+(not in a file next to it), and at least one tested, encrypted offline backup: losing it
+means no update can ever be shipped again.
 
 ## When something goes wrong
 
 | Problem | Fix |
 |---|---|
-| A merge to `main` created no tag or release | Look at the `tag` job of the `main` run. Re-run it (`gh run rerun <run-id> --failed`): it is idempotent and restarts the tag's run if the release is missing. If GitHub dropped the run, `gh workflow run CI --ref main`. |
-| A tag exists but its run never started | `gh workflow run CI --ref v0.8.0`. |
-| The `release` job failed (for example HTTP 403 or 5xx) | `gh run rerun <run-id> --failed`. Publishing is idempotent and retries by itself. |
-| A check failed on the tag run | Nothing is published for that tag. Fix it on a feature branch and merge: the next merge is tagged and released with the following version. |
-| Need to withdraw a release | `gh release delete v0.8.0 --cleanup-tag`. Prefer merging a fix (released as `v0.8.1`) when phones may already have installed it. |
-| `Tag … is not vMAJOR.MINOR.PATCH[-pre]` | The tag name is malformed. Delete it and push a valid one. |
+| A merge to `main` created no tag or release | Look at the `tag` job of the `main` run. "*Not released*: vX.Y.Z was taken by another commit" means two merges raced; the next merge releases both. Otherwise re-run it: `gh run rerun <run-id> --failed`. If GitHub dropped the run, `gh workflow run CI --ref main`. |
+| `sign` is waiting | It needs your approval (**Review deployments**). Approve only runs of `main` for a merge you expect. |
+| `sign` or `release` failed | `gh run rerun <run-id> --failed`. It reuses the run's own APK; `tag` is idempotent and publishing finishes a leftover draft. |
+| A tag exists but has no release (e.g. v0.7.5) | It stays: tags cannot be deleted or moved (ruleset `release-tags`). Fix the cause and merge; the next merge is released as the following version, and the updater ignores tags without a release. |
+| A check failed on the `main` run | Nothing is tagged or published. Fix it on a feature branch and merge. |
+| Need to withdraw a release | Releases are immutable and cannot be deleted with their tag. Merge a fix (released as the next version); the updater offers it to every install. |
