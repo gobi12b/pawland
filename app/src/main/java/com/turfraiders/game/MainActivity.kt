@@ -767,15 +767,20 @@ class MainActivity : Activity() {
 
             fun panel(leftSide: Boolean, colors: Pair<Int, Int>, shade: Int, desc: String, act: () -> Unit): LinearLayout {
                 val bg = Home.SidePanel(dp, colors.first, colors.second, shade, leftSide)
+                val w = (resources.displayMetrics.widthPixels * 0.43f).toInt()
+                // centre the content in what shows: between the screen edge and the Play ball (140dp, centred),
+                // and between the sloped top and the dock (the panel's bottom 6dp + the 4dp line are hidden)
+                val ballEdge = resources.displayMetrics.widthPixels / 2 - px(70)
+                val inner = (w - ballEdge + px(8)).coerceAtLeast(px(8))
                 val v = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                     background = bg
                     contentDescription = desc
-                    if (leftSide) setPadding(px(6), 0, px(34), px(8)) else setPadding(px(34), 0, px(6), px(8))
+                    if (leftSide) setPadding(px(8), px(6), inner, px(16)) else setPadding(inner, px(6), px(8), px(16))
                     pressable { bg.pressed = it }
                     setOnClickListener { Audio.play(Sfx.CLICK); act() }
                 }
-                bottom.addView(v, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.43f).toInt(), px(116),
+                bottom.addView(v, FrameLayout.LayoutParams(w, px(116),
                     Gravity.BOTTOM or (if (leftSide) Gravity.START else Gravity.END)).apply { bottomMargin = px(navH - 6) })
                 return v
             }
