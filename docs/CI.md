@@ -164,6 +164,13 @@ required check; alerts show in Security → Code scanning and on PRs.
 ## Speed
 
 * Five independent jobs in parallel; `release` waits for all.
+* Inside jobs, independent work runs concurrently too:
+  * `static-analysis` starts detekt in the background, runs ktlint meanwhile, then collects
+    detekt's result in its own step (same for `scripts/ci/check-local.sh`).
+  * `scripts/ci/apk-report.sh` launches every `apkanalyzer`/`apksigner` call (one JVM each)
+    and the gitleaks scan of the APK at once (~6.5 s → ~1.8 s), on `build`'s critical path.
+  * With the configuration cache on, Gradle runs the tasks of one invocation in parallel
+    (`assembleDebug assembleRelease`, `lintDebug testDebugUnitTest` locally).
 * `gradle/actions/setup-gradle` caches the wrapper, dependencies, Gradle **build cache**
   (`org.gradle.caching=true`) and **configuration cache**; cache entries are written only
   from `main` and read everywhere else.
@@ -209,7 +216,7 @@ required check; alerts show in Security → Code scanning and on PRs.
 ## Check locally before pushing
 
 ```
-JAVA_HOME=/snap/android-studio/current/jbr scripts/ci/check-local.sh        # ktlint gate + detekt (~30 s)
+JAVA_HOME=/snap/android-studio/current/jbr scripts/ci/check-local.sh        # ktlint gate + detekt, concurrently (~10 s)
 JAVA_HOME=/snap/android-studio/current/jbr scripts/ci/check-local.sh --all  # + lintDebug + unit tests
 ```
 Fix ktlint findings on your changed lines with `ktlint --format <file>` (binary in

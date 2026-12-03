@@ -108,6 +108,22 @@ jobs:
       - name: Install ktlint + detekt
         run: scripts/ci/install-tools.sh ktlint detekt >> "$GITHUB_PATH"
 
+      # detekt (baseline in config/detekt/baseline.xml) runs in the background
+      # while ktlint runs; its result is collected in a later step.
+      - name: detekt (start in background)
+        id: detekt
+        run: |
+          mkdir -p build
+          nohup bash -c '
+            java -jar "$TOOLS_DIR/detekt-cli.jar" \
+              --input app/src/main/java,app/src/test/java \
+              --build-upon-default-config --config config/detekt/detekt.yml \
+              --baseline config/detekt/baseline.xml \
+              --base-path "$GITHUB_WORKSPACE" \
+              --report sarif:build/detekt.sarif --report md:build/detekt.md
+            echo $? > build/detekt.rc.tmp && mv build/detekt.rc.tmp build/detekt.rc
+          ' > build/detekt.log 2>&1 < /dev/null &
+
       - name: Pick diff base for ktlint
         id: base
         env:
@@ -131,15 +147,13 @@ jobs:
             --reporter=sarif,output=build/ktlint.sarif || true
           python3 scripts/ci/ktlint_gate.py build/ktlint.json "${{ steps.base.outputs.base }}"
 
-      - name: detekt (baseline in config/detekt/baseline.xml)
-        if: always()
+      - name: detekt (collect background run)
+        if: always() && steps.detekt.outcome == 'success'
         run: |
-          java -jar "$TOOLS_DIR/detekt-cli.jar" \
-            --input app/src/main/java,app/src/test/java \
-            --build-upon-default-config --config config/detekt/detekt.yml \
-            --baseline config/detekt/baseline.xml \
-            --base-path "$GITHUB_WORKSPACE" \
-            --report sarif:build/detekt.sarif --report md:build/detekt.md
+          for _ in $(seq 300); do [[ -f build/detekt.rc ]] && break; sleep 1; done
+          cat build/detekt.log
+          [[ -f build/detekt.rc ]] || { echo "::error::detekt did not finish"; exit 1; }
+          exit "$(cat build/detekt.rc)"
 
       - name: Upload ktlint SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('build/ktlint.sarif') != ''
