@@ -4,11 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
-import android.graphics.Matrix
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -224,7 +224,6 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     // Threat telegraph / near miss
     private var threatD = 99f
-    private var dangerT = 0f
     private var inDanger = false
     private var nearMissT = -99f
     private var wasTrailing = false
@@ -248,7 +247,6 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     private var barTo = 0f
     private var barT = 1f
     private var barFlash = 0f
-
 
     // Results
     private var cardWait = -1f
@@ -335,6 +333,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     fun togglePause() { if (paused) resumeReq = true else pauseReq = true }
 
     fun pause() {
+        Audio.calm()
         running = false
         val ht = loopThread
         loopThread = null
@@ -526,8 +525,11 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
             } else {
                 val px0 = prevX[p.id]
                 val py0 = prevY[p.id]
-                if (!p.renderInit || abs(p.x - px0) + abs(p.y - py0) > 2f) { p.rx = p.x; p.ry = p.y; p.renderInit = true }
-                else { p.rx = px0 + (p.x - px0) * alpha; p.ry = py0 + (p.y - py0) * alpha }
+                if (!p.renderInit || abs(p.x - px0) + abs(p.y - py0) > 2f) {
+                    p.rx = p.x; p.ry = p.y; p.renderInit = true
+                } else {
+                    p.rx = px0 + (p.x - px0) * alpha; p.ry = py0 + (p.y - py0) * alpha
+                }
             }
         }
         bounceT += dt
@@ -539,11 +541,12 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         updateTutorial(e, me, dt)
         if (me != null) {
             if (me.alive && me.trailing != wasTrailing && e.startDelay <= 0f) {
-                if (me.trailing) Audio.play(Sfx.LEAVE_HOME, 0.7f)
+                if (me.trailing) Audio.play(Sfx.LEAVE_HOME) // clearly audible: this is when you become vulnerable
                 haptic(HapticFeedbackConstants.CLOCK_TICK) // a gentle tick leaving / re-entering your yard
             }
             wasTrailing = me.alive && me.trailing
         }
+        updateAudioLayers(e, me)
 
         // Camera
         val trailLen = if (me != null && me.alive && me.trailing) (trails[me.id]?.n ?: 0) / 2 * 0.18f else 0f
@@ -1299,7 +1302,6 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     private val moveAmt = FloatArray(Rules.MAX_PLAYER_ID + 1)
     private val faceA = FloatArray(Rules.MAX_PLAYER_ID + 1) { Math.PI.toFloat() / 2 }
     private val dustT = FloatArray(Rules.MAX_PLAYER_ID + 1)
-    private var whooshT = 0f
     private var surroundedMe = false
     private var lastSurroundT = -9f
 
@@ -1402,10 +1404,6 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                     spawn(1, p.rx - cos(faceA[id]) * 0.4f, p.ry - sin(faceA[id]) * 0.4f, -cos(faceA[id]) * 0.6f, -sin(faceA[id]) * 0.6f,
                         0.45f, 0.1f, 0x99FFFFFF.toInt(), 0f)
                 }
-                if (p === me) {
-                    whooshT -= dt
-                    if (whooshT <= 0f) { whooshT = 0.5f; Audio.play(Sfx.WHOOSH, 0.22f, (p.glide - 1f) * 5f) } // pitch rises with speed
-                }
             }
         }
     }
@@ -1499,17 +1497,32 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 }
             }
         }
-        dangerT -= dt
         threatShownT += dt
-        if (!threatShown && threatD < 4f) { threatShown = true; threatShownT = 0f }
-        else if (threatShown && threatD > 4.6f && threatShownT > 0.5f) threatShown = false
+        if (!threatShown && threatD < 4f) {
+            threatShown = true; threatShownT = 0f
+        } else if (threatShown && threatD > 4.6f && threatShownT > 0.5f) {
+            threatShown = false
+        }
         if (threatD < 2.5f) {
-            if (dangerT <= 0f) { dangerT = 60f / 110f; Audio.play(Sfx.DANGER, 0.9f) }
             if (!inDanger) haptic(HapticFeedbackConstants.CLOCK_TICK) // one tick as danger starts, not a buzz
             inDanger = true
         } else if (threatD > 3f) {
             inDanger = false
         }
+    }
+
+    /** Adaptive music: drive layer while you're out on a trail, muffle + heartbeat in danger, wind while gliding. */
+    private fun updateAudioLayers(e: Engine, me: Player?) {
+        if (me == null || !me.alive || e.over || paused || e.startDelay > 0f) {
+            Audio.trailing = false
+            Audio.danger = false
+            Audio.glide(0f)
+            return
+        }
+        Audio.trailing = me.trailing
+        Audio.danger = inDanger
+        val glide = me.glide
+        Audio.glide(if (glide > 1.3f) ((glide - 1.3f) / (Rules.GLIDE_HUMAN - 1.3f)).coerceIn(0.15f, 1f) else 0f)
     }
 
     private fun drawThreatMarks(c: Canvas, e: Engine, me: Player?) {
@@ -1767,8 +1780,8 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         if (e.over && !endSoundPlayed) {
             endSoundPlayed = true
             val won = e.winnerId == myId
-            Audio.play(if (won) Sfx.WIN else Sfx.LOSE)
-            if (won) { Audio.duck(); me?.let { Audio.play(Sfx.PET + it.char, 0.8f) } }
+            Audio.endRound(won) // the loop stops for a win/lose stinger in the area's key
+            if (won) me?.let { Audio.play(Sfx.PET + it.char, 0.8f) }
             if (won && me != null) burst(me.rx, me.ry, 30, 0xFFFFD166.toInt(), 7f, 0.25f, 1.6f)
         }
     }
@@ -1777,7 +1790,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         val pct = f.value * 100f / max(1, e.landCells)
         combo = if (clock - lastCapT < 6f) combo + 1 else 0
         lastCapT = clock
-        Audio.play(Sfx.CAPTURE, 1f, min(combo, 5).toFloat())
+        Audio.play(Sfx.CAPTURE, 1f, Audio.scaleStep(min(combo, 5))) // a combo climbs the scale
         haptic(confirmHaptic)
         bounceT = 0f
         bounceX = f.x; bounceY = f.y
@@ -1797,7 +1810,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
     private fun onMyKo(e: Engine, f: Fx) {
         val me = e.player(session.myId)
         Audio.play(Sfx.MY_KO)
-        Audio.duck()
+        Audio.duck(1300) // as long as the falling phrase
         shakeT = 0f // a single gentle wobble
         koPan.snap(camX, camY)
         koCut = 0.3f
@@ -2125,7 +2138,6 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     // ---------------------------------------------------------------- result cards
 
-    /** Dims the game, then slides/scales the card in. Call [endCard] after drawing its contents. */
     /**
      * A big cream pet tag hanging on a string: dims the game, then swings the
      * tag in. Call [endCard] after drawing its contents.
@@ -2168,7 +2180,6 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
 
     private fun rowAlpha(k: Int) = ((cardT - 0.12f - k * 0.06f) / 0.15f).coerceIn(0f, 1f)
 
-    /** Secondary actions on the left (outline), the primary on the right (filled, pulsing). */
     /** Secondary actions on the left (outlined), the primary on the right (enamel slab, gently pulsing). */
     private fun cardButtons(c: Canvas, r: RectF, labels: List<Pair<String, String>>) {
         val bh = 56 * dp
@@ -2236,8 +2247,12 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
         engraved(c, "PAUSED", vw / 2, r.top + 80 * dp, 38 * dp)
         body(c, if (party) "The party keeps playing while you're here." else "${level.emoji} ${level.name}", r.top + 112 * dp, 14f)
         if (party) body(c, "Tap Resume to jump back in.", r.top + 136 * dp, 13f, 0xFF3E7F75.toInt())
-        cardButtons(c, r, if (party) listOf("Leave" to "menu", "Resume" to "resume")
-            else listOf("Menu" to "menu", "Restart" to "retry", "Resume" to "resume"))
+        val buttons = if (party) {
+            listOf("Leave" to "menu", "Resume" to "resume")
+        } else {
+            listOf("Menu" to "menu", "Restart" to "retry", "Resume" to "resume")
+        }
+        cardButtons(c, r, buttons)
         endCard(c)
     }
 
@@ -2326,7 +2341,7 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 val earned = k < stars
                 if (earned && cardT >= at && starsPlayed <= k) {
                     starsPlayed = k + 1
-                    Audio.play(Sfx.STAR, 1f, k * 3f)
+                    Audio.play(Sfx.STAR, 1f, Audio.arpStep(k)) // do-mi-sol
                     haptic(confirmHaptic)
                 }
                 val t = cardT - at
@@ -2337,7 +2352,11 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 text.textSize = 42 * dp * s
                 text.color = if (earned) Look.SUN else 0x330B4A42
                 val x = vw / 2 + (k - 1) * 48 * dp
-                if (earned) { outline.textSize = text.textSize; outline.textAlign = Paint.Align.CENTER; outline.strokeWidth = 3 * dp; outline.typeface = boldFace; c.drawText("★", x, sy, outline) }
+                if (earned) {
+                    outline.textSize = text.textSize; outline.textAlign = Paint.Align.CENTER
+                    outline.strokeWidth = 3 * dp; outline.typeface = boldFace
+                    c.drawText("★", x, sy, outline)
+                }
                 c.drawText("★", x, sy, text)
             }
         }
@@ -2359,7 +2378,12 @@ class GameView(ctx: Context, val session: GameSession, private val listener: Lis
                 c.drawText(labels[k], sx, y + 38 * dp, text)
             }
         }
-        cardButtons(c, r, if (won && level.id < Levels.all.size - 1) listOf("Menu" to "menu", "Next area" to "next") else listOf("Menu" to "menu", "Try again" to "retry"))
+        val buttons = if (won && level.id < Levels.all.size - 1) {
+            listOf("Menu" to "menu", "Next area" to "next")
+        } else {
+            listOf("Menu" to "menu", "Try again" to "retry")
+        }
+        cardButtons(c, r, buttons)
         endCard(c)
     }
 

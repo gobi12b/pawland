@@ -108,7 +108,10 @@ object Wire {
         o.writeByte(e.feed.size)
         for (f in e.feed) { o.writeUTF(f.text); o.writeInt(f.color); o.writeFloat(f.age); o.writeByte(f.victim) }
         o.writeByte(e.fx.size)
-        for (f in e.fx) { o.writeInt(f.seq); o.writeByte(f.type); o.writeFloat(f.x); o.writeFloat(f.y); o.writeByte(f.who); o.writeInt(f.value); o.writeFloat(f.age) }
+        for (f in e.fx) {
+            o.writeInt(f.seq); o.writeByte(f.type); o.writeFloat(f.x); o.writeFloat(f.y)
+            o.writeByte(f.who); o.writeInt(f.value); o.writeFloat(f.age)
+        }
         o.writeByte(e.balls.size)
         for (b in e.balls) { o.writeFloat(b.x); o.writeFloat(b.y); o.writeFloat(b.age); o.writeByte(b.type) }
         o.writeByte(e.yarns.size)

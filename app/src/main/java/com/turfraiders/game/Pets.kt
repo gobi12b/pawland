@@ -62,7 +62,10 @@ class PetPainter {
 
     private fun shade(c: Int, f: Float) = Color.rgb((Color.red(c) * f).toInt(), (Color.green(c) * f).toInt(), (Color.blue(c) * f).toInt())
     private fun lighten(c: Int, t: Float) = Color.rgb(
-        (Color.red(c) + (255 - Color.red(c)) * t).toInt(), (Color.green(c) + (255 - Color.green(c)) * t).toInt(), (Color.blue(c) + (255 - Color.blue(c)) * t).toInt())
+        (Color.red(c) + (255 - Color.red(c)) * t).toInt(),
+        (Color.green(c) + (255 - Color.green(c)) * t).toInt(),
+        (Color.blue(c) + (255 - Color.blue(c)) * t).toInt(),
+    )
     private fun outlineOf(c: Int) = shade(c, if (c == 0xFFFFFFFF.toInt() || c == 0xFFFFF7FA.toInt()) 0.62f else 0.55f)
 
     /** Soft-shaded oval with a cartoon outline. */
@@ -320,7 +323,7 @@ class PetPainter {
     }
 
     private fun ears(c: Canvas, k: Int, hcx: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int,
-                     fx: Float, back: Boolean, behind: Boolean) {
+        fx: Float, back: Boolean, behind: Boolean) {
         val spread = hrx * (0.55f - abs(fx) * 0.2f)
         val ex = hcx - fx * hrx * 0.12f
         val top = hcy - hry * 0.72f
@@ -336,7 +339,11 @@ class PetPainter {
                 pointyEar(c, ex + lr * spread, top + s * 0.08f, s * 0.13f, s * 0.26f, lr * s * 0.04f, fur, inner)
             }
             Species.PANDA -> if (behind) for (lr in SIDES) blob(c, ex + lr * spread * 1.05f, top + s * 0.02f, s * 0.12f, s * 0.11f, dark)
-            Species.PIGGY -> if (behind) for (lr in SIDES) pointyEar(c, ex + lr * spread, top + s * 0.07f, s * 0.11f, s * 0.15f, lr * s * 0.07f, fur, if (back) 0 else dark)
+            Species.PIGGY -> if (behind) {
+                for (lr in SIDES) {
+                    pointyEar(c, ex + lr * spread, top + s * 0.07f, s * 0.11f, s * 0.15f, lr * s * 0.07f, fur, if (back) 0 else dark)
+                }
+            }
             Species.PUPPY -> if (!behind) for (lr in SIDES) {
                 // floppy ears hang over the sides of the head
                 if (!back && abs(fx) > 0.75f && lr.toFloat() == sign(fx)) continue
@@ -358,7 +365,7 @@ class PetPainter {
      * pet still reads at HUD/leaderboard size. Expressions: blink (~0.3 Hz), happy (^ ^), dizzy (x x).
      */
     private fun face(c: Canvas, k: Int, fxc: Float, hcy: Float, hrx: Float, hry: Float, s: Float, fur: Int, dark: Int,
-                     fx: Float, side: Float, time: Float, mood: Int) {
+        fx: Float, side: Float, time: Float, mood: Int) {
         val small = s < 55f
         val eyeDx = hrx * 0.4f * (1f - side * 0.45f)
         val eyeY = if (k == Species.FROG) hcy - hry * 0.72f else hcy - hry * 0.02f
@@ -378,7 +385,10 @@ class PetPainter {
             }
             Species.FROG -> if (!small) for (lr in SIDES) if (visible(lr)) {
                 // freckles
-                for (f in 0..2) dot(c, fxc + lr * (eyeDx * 1.05f + (f - 1) * s * 0.035f), hcy + hry * (0.12f + (f % 2) * 0.06f), s * 0.012f, s * 0.012f, shade(fur, 0.7f))
+                for (f in 0..2) {
+                    val fy = if (f == 1) 0.18f else 0.12f // middle freckle sits a little lower
+                    dot(c, fxc + lr * (eyeDx * 1.05f + (f - 1) * s * 0.035f), hcy + hry * fy, s * 0.012f, s * 0.012f, shade(fur, 0.7f))
+                }
             }
         }
 
@@ -477,20 +487,24 @@ class PetPainter {
             Species.CHICK -> {
                 // open beak: top and bottom with a little gap
                 fill.color = 0xFFFF9F1C.toInt()
-                path.reset(); path.moveTo(mx - s * 0.06f, my - s * 0.045f); path.lineTo(mx + s * 0.06f, my - s * 0.045f); path.lineTo(mx + fx * s * 0.05f, my + s * 0.005f); path.close()
+                path.reset(); path.moveTo(mx - s * 0.06f, my - s * 0.045f); path.lineTo(mx + s * 0.06f, my - s * 0.045f)
+                path.lineTo(mx + fx * s * 0.05f, my + s * 0.005f); path.close()
                 c.drawPath(path, fill)
                 fill.color = 0xFFE07B00.toInt()
-                path.reset(); path.moveTo(mx - s * 0.045f, my + s * 0.02f); path.lineTo(mx + s * 0.045f, my + s * 0.02f); path.lineTo(mx + fx * s * 0.03f, my + s * 0.06f); path.close()
+                path.reset(); path.moveTo(mx - s * 0.045f, my + s * 0.02f); path.lineTo(mx + s * 0.045f, my + s * 0.02f)
+                path.lineTo(mx + fx * s * 0.03f, my + s * 0.06f); path.close()
                 c.drawPath(path, fill)
             }
             Species.FROG -> {}
             Species.BUNNY, Species.KITTY -> {
                 fill.color = 0xFFFF8FA8.toInt()
-                path.reset(); path.moveTo(mx - s * 0.035f, my - s * 0.055f); path.lineTo(mx + s * 0.035f, my - s * 0.055f); path.lineTo(mx, my - s * 0.02f); path.close()
+                path.reset(); path.moveTo(mx - s * 0.035f, my - s * 0.055f); path.lineTo(mx + s * 0.035f, my - s * 0.055f)
+                path.lineTo(mx, my - s * 0.02f); path.close()
                 c.drawPath(path, fill)
             }
             else -> { // puppy, fox, panda: dark button nose with a highlight
-                dot(c, mx, my - s * 0.035f, s * (if (k == Species.PUPPY) 0.05f else 0.035f), s * (if (k == Species.PUPPY) 0.035f else 0.025f), 0xFF3A2E2E.toInt())
+                val puppy = k == Species.PUPPY
+                dot(c, mx, my - s * 0.035f, s * (if (puppy) 0.05f else 0.035f), s * (if (puppy) 0.035f else 0.025f), 0xFF3A2E2E.toInt())
                 if (!small) dot(c, mx - s * 0.012f, my - s * 0.045f, s * 0.012f, s * 0.008f, 0x99FFFFFF.toInt())
             }
         }
@@ -520,7 +534,10 @@ class PetPainter {
                 wMouth(c, mx, my)
                 if (!small) {
                     line.color = 0x88553333.toInt(); line.strokeWidth = s * 0.012f
-                    for (lr in SIDES) if (visible(lr)) for (w in -1..1) c.drawLine(mx + lr * s * 0.08f, my + w * s * 0.018f, mx + lr * s * 0.2f, my + w * s * 0.04f, line)
+                    for (lr in SIDES) {
+                        if (!visible(lr)) continue
+                        for (w in -1..1) c.drawLine(mx + lr * s * 0.08f, my + w * s * 0.018f, mx + lr * s * 0.2f, my + w * s * 0.04f, line)
+                    }
                 }
             }
             k == Species.PUPPY -> {
@@ -574,7 +591,6 @@ class PetPainter {
         r.set(mx, my - s * 0.03f, mx + s * 0.04f, my + s * 0.015f)
         c.drawArc(r, 20f, 140f, false, line)
     }
-
 }
 
 /**

@@ -126,8 +126,7 @@ class Bot(seed: Long, private val skill: Float) {
                 val onPlayer = (want == HUNT || want == COUNTER) && best?.first?.human == true
                 pending = want
                 pendingT = (if (onPlayer) huntReaction else reaction) + (if (want == RETURN) 0.12f else 0f)
-            }
-            else if (pendingT <= 0f) { mode = want; pending = NONE; if (want == ENCIRCLE) startRing(p) }
+            } else if (pendingT <= 0f) { mode = want; pending = NONE; if (want == ENCIRCLE) startRing(p) }
         } else pending = NONE
         if ((mode == HUNT || mode == COUNTER) && best != null) { aimX = best.third.first; aimY = best.third.second; preyId = best.first.id }
         if (mode == HUNT) huntHold -= THINK

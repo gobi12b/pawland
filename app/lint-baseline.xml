@@ -45,16 +45,6 @@
             column="9"/>
     </issue>
 
-    <issue
-        id="AndroidGradlePluginVersion"
-        message="A newer version of Gradle than 9.6.0 is available: 9.9.3"
-        errorLine1="distributionUrl=https\://services.gradle.org/distributions/gradle-9.6.0-bin.zip"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="$HOME/Desktop/code/games/papert/.claude/worktrees/agent-ae68bd8757a4e9476/gradle/wrapper/gradle-wrapper.properties"
-            line="5"
-            column="17"/>
-    </issue>
 
     <issue
         id="DiscouragedApi"
@@ -78,114 +68,14 @@
             column="1"/>
     </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="        fun refresh() { value.text = &quot;$title: ${get()}&quot; }"
-        errorLine2="                                     ~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="293"
-            column="38"/>
-    </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="String literal in `setText` can not be translated. Use Android resources instead."
-        errorLine1="                text = &quot;Play&quot;; textSize = 30f; setTextColor(Look.DEEP); gravity = Gravity.CENTER"
-        errorLine2="                        ~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="387"
-            column="25"/>
-    </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                text = &quot;${lv.emoji} ${lv.name}&quot;; textSize = 13f; setTextColor(Look.DEEP); gravity = Gravity.CENTER"
-        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="391"
-            column="24"/>
-    </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                fun refresh() { text = &quot;$label: ${if (prefs.getBoolean(key, def)) &quot;on&quot; else &quot;off&quot;}&quot; }"
-        errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="476"
-            column="40"/>
-    </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                    text = &quot;${lv.id + 1}. ${lv.name}&quot;"
-        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="585"
-            column="28"/>
-    </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                    text = &quot;${lv.id + 1}. ${lv.name}&quot;"
-        errorLine2="                              ~~~~~~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="585"
-            column="31"/>
-    </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                    text = &quot;Claim the whole yard   ${&quot;❤️&quot;.repeat(lv.lives)}&quot;"
-        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="590"
-            column="28"/>
-    </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="String literal in `setText` can not be translated. Use Android resources instead."
-        errorLine1="                    text = &quot;Claim the whole yard   ${&quot;❤️&quot;.repeat(lv.lives)}&quot;"
-        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="590"
-            column="29"/>
-    </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="String literal in `setText` can not be translated. Use Android resources instead."
-        errorLine1="                        text = &quot;Play&quot;; textSize = 15f; setTextColor(Look.DEEP)"
-        errorLine2="                                ~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="605"
-            column="33"/>
-    </issue>
 
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="            text = &quot;${Characters.emoji(en.char)}  ${en.name}&quot;"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/turfraiders/game/MainActivity.kt"
-            line="733"
-            column="20"/>
-    </issue>
 
 </issues>
