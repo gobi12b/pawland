@@ -171,8 +171,9 @@ required check; alerts show in Security → Code scanning and on PRs.
 * Inside jobs, independent work runs concurrently too:
   * `static-analysis` starts detekt in the background, runs ktlint meanwhile, then collects
     detekt's result in its own step (same for `scripts/ci/check-local.sh`).
-  * `scripts/ci/apk-report.sh` launches every `apkanalyzer`/`apksigner` call (one JVM each)
-    and the gitleaks scan of the APK at once (~6.5 s → ~1.8 s), on `build`'s critical path.
+  * `scripts/ci/apk-report.sh` (on `build`'s critical path) starts only 3 short-lived JVMs
+    (`manifest print`, `download-size`, `apksigner`) with quick-start flags and runs them
+    and the gitleaks scan of the APK concurrently: ~12 s of CPU → ~3 s.
   * With the configuration cache on, Gradle runs the tasks of one invocation in parallel
     (`assembleDebug assembleRelease`, `lintDebug testDebugUnitTest` locally).
 * `gradle/actions/setup-gradle` caches the wrapper, dependencies, Gradle **build cache**

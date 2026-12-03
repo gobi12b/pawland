@@ -20,18 +20,17 @@ fail=0
 size=$(stat -c %s "$APK")
 kb=$(( (size + 1023) / 1024 ))
 
-# Each SDK tool call starts its own JVM (~1-2 s): run them all, and the gitleaks
-# scan of the APK contents, concurrently and collect the results afterwards.
+# Each SDK tool call starts its own JVM (~1-2 s CPU), so make as few as possible
+# (one `manifest print` covers ids, versions, SDKs, debuggable and permissions),
+# start them with quick-start flags, and run them and the gitleaks scan of the
+# APK contents concurrently, collecting the results afterwards.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -XX:TieredStopAtLevel=1 -XX:+UseSerialGC"
 run_bg() { local name=$1; shift; "$@" >"$tmp/$name" 2>/dev/null & }
 if [[ -n $APKANALYZER ]]; then
   run_bg download_size "$APKANALYZER" apk download-size "$APK"
-  run_bg summary "$APKANALYZER" apk summary "$APK"
-  run_bg min_sdk "$APKANALYZER" manifest min-sdk "$APK"
-  run_bg target_sdk "$APKANALYZER" manifest target-sdk "$APK"
-  run_bg debuggable "$APKANALYZER" manifest debuggable "$APK"
-  run_bg permissions "$APKANALYZER" manifest permissions "$APK"
+  run_bg manifest "$APKANALYZER" manifest print "$APK"
 fi
 [[ -n $APKSIGNER ]] && run_bg certs "$APKSIGNER" verify --print-certs "$APK"
 
@@ -50,6 +49,24 @@ fi
 # wait for the SDK tools only (gitleaks is collected at the end)
 for pid in $(jobs -p); do [[ $pid == "$secrets_pid" ]] || wait "$pid" || true; done
 val() { cat "$tmp/$1" 2>/dev/null || true; }
+# manifest field: package, versionCode, versionName, minSdk, targetSdk, debuggable, permissions
+mf() {
+  python3 - "$tmp/manifest" "$1" <<'PY' 2>/dev/null || true
+import sys, xml.etree.ElementTree as ET
+A = "{http://schemas.android.com/apk/res/android}"
+m = ET.parse(sys.argv[1]).getroot()
+sdk, app = m.find("uses-sdk"), m.find("application")
+print({
+    "package": m.get("package", ""),
+    "versionCode": m.get(A + "versionCode", ""),
+    "versionName": m.get(A + "versionName", ""),
+    "minSdk": sdk.get(A + "minSdkVersion", "1") if sdk is not None else "1",
+    "targetSdk": sdk.get(A + "targetSdkVersion", "") if sdk is not None else "",
+    "debuggable": (app.get(A + "debuggable", "false") if app is not None else "false").lower(),
+    "permissions": " ".join(p.get(A + "name", "") for p in m.findall("uses-permission")),
+}[sys.argv[2]])
+PY
+}
 
 {
   echo "## Release APK report"
@@ -62,12 +79,11 @@ val() { cat "$tmp/$1" 2>/dev/null || true; }
   if [[ -n $APKANALYZER ]]; then
     dl=$(val download_size)
     echo "| Download size (est.) | $(( ${dl:-0} / 1024 )) KB |"
-    read -r app_id version_code version_name < <(val summary | tr '\t' ' ')
-    echo "| applicationId | \`$app_id\` |"
-    echo "| versionName / versionCode | \`$version_name\` / \`$version_code\` |"
-    echo "| minSdk / targetSdk | $(val min_sdk) / $(val target_sdk) |"
-    echo "| Debuggable | $(val debuggable) |"
-    echo "| Permissions | $(val permissions | sed 's/android.permission.//' | paste -sd ' ' -) |"
+    echo "| applicationId | \`$(mf package)\` |"
+    echo "| versionName / versionCode | \`$(mf versionName)\` / \`$(mf versionCode)\` |"
+    echo "| minSdk / targetSdk | $(mf minSdk) / $(mf targetSdk) |"
+    echo "| Debuggable | $(mf debuggable) |"
+    echo "| Permissions | $(mf permissions | sed 's/android.permission.//g') |"
   fi
   if [[ -n $APKSIGNER ]]; then
     signer=$(val certs | grep -m1 'certificate DN' | sed 's/.*certificate DN: //' || true)
@@ -93,7 +109,7 @@ elif (( kb > WARN_KB )); then
 fi
 
 # --- must not be debuggable --------------------------------------------------
-if [[ -n $APKANALYZER ]] && [[ $(val debuggable) == "true" ]]; then
+if [[ -n $APKANALYZER ]] && [[ $(mf debuggable) == "true" ]]; then
   echo "::error title=Debuggable release::Release APK is debuggable."
   fail=1
 fi
