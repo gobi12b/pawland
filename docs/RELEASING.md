@@ -47,9 +47,10 @@ gitGraph
 |---|---|---|---|
 | **Final** `vX.Y.Z` | automatically on every merge to `main` | **Latest** release | **offered** |
 
-> **No hand-made tags.** A tag ruleset lets only GitHub Actions create, move or delete
-> `v*` tags, and the `sign` job refuses any tag that is not on `main`. Betas are therefore
-> no longer published; test a branch with its `pawland-apk` CI artifact (debug-signed).
+> **No hand-made tags.** The `sign` job refuses any tag that is not on `main`, every tag
+> run waits for approval in the `release` environment, and a ruleset forbids moving or
+> deleting `v*` tags. Betas are therefore no longer published; test a branch with its
+> `pawland-apk` CI artifact (debug-signed).
 
 ## Step by step
 

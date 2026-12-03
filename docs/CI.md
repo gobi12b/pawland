@@ -197,7 +197,9 @@ required check; alerts show in Security → Code scanning and on PRs.
   `id-token`/`attestations: write` only in `sign`).
 * Actions are pinned to full commit SHAs (`# vX.Y.Z` comments; Dependabot updates both)
   and the repository requires SHA pinning; CLI tools are pinned by version **and** SHA-256.
-* `v*` tags can be created only by GitHub Actions (tag ruleset); releases are immutable.
+* `v*` tags cannot be moved or deleted (ruleset `release-tags`); releases are immutable.
+  (A personal repo cannot exempt GitHub Actions from a tag *creation* rule, so creation is
+  gated by the `release` environment approval and the on-`main` check instead.)
 * Gradle dependencies are submitted to the dependency graph daily
   (`dependency-submission.yml`), so Dependabot alerts cover AGP/Gradle/JUnit too.
 * Fork PRs get a read-only token, so SARIF upload is skipped for them.
