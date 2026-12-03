@@ -60,7 +60,22 @@ class MainActivity : Activity() {
 
     private var screen = "menu"
 
-    private val playerName: String get() = prefs.getString("name", null)?.takeIf { it.isNotBlank() } ?: "You"
+    /** Your name (asked on first launch, editable in ⚙ / Friends); never blank, never "You". */
+    private val playerName: String get() = prefs.getString("name", null)?.takeIf { it.isNotBlank() && it != "You" } ?: defaultName()
+
+    /** A cute default like "Bunny42", picked once and remembered. */
+    private fun defaultName(): String {
+        prefs.getString("defaultName", null)?.let { return it }
+        val n = Characters.names[playerChar.coerceIn(0, Characters.names.size - 1)] + (10 + java.util.Random().nextInt(90))
+        prefs.edit().putString("defaultName", n).apply()
+        return n
+    }
+
+    /** Saves a typed name; a blank box keeps the current one. */
+    private fun saveName(typed: String) {
+        val t = typed.trim()
+        if (t.isNotEmpty() && t != "You") prefs.edit().putString("name", t).apply()
+    }
     private val playerChar: Int get() = prefs.getInt("char", 0).coerceIn(0, Characters.emoji.size - 1)
     private val unlocked: Int get() = prefs.getInt("unlocked", 0)
 
@@ -185,9 +200,32 @@ class MainActivity : Activity() {
         pendingJoin = null
         when {
             join != null -> joinLink(join)
+            !prefs.getBoolean("nameAsked", false) -> askName { firstScreen() }
             !prefs.getBoolean("tutorialDone", false) && unlocked == 0 -> startLevel(0)
             else -> showMenu()
         }
+    }
+
+    /** First launch: what should we call you? (Friends see it in parties.) */
+    private fun askName(then: () -> Unit) {
+        screen = "name"
+        page {
+            label("🐾", 48f, topDp = 40)
+            label("What's your name?", 28f, Look.CREAM, bold = true, topDp = 8)
+            label("Friends will see it when you play together", 14f, Look.MINT)
+            val box = input(playerName, playerName).apply { filters = arrayOf(InputFilter.LengthFilter(12)); selectAll() }
+            button("Continue", Look.SUN) {
+                saveName(box.text.toString())
+                prefs.edit().putBoolean("nameAsked", true).apply()
+                Audio.play(Sfx.CLICK)
+                hideKeyboard(box)
+                then()
+            }
+        }
+    }
+
+    private fun hideKeyboard(v: View) {
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
     }
 
     /** Static (no animation) photosensitivity warning; shown once, and from ⚙ → Health & safety. */
@@ -671,7 +709,7 @@ class MainActivity : Activity() {
         var dlg: AlertDialog? = null
         box.dialogHeader("⚙ Settings") { dlg?.dismiss() }
         box.label("Your name", 13f, Look.MINT, topDp = 12)
-        val name = box.input("You", prefs.getString("name", "") ?: "").apply { filters = arrayOf(InputFilter.LengthFilter(12)) }
+        val name = box.input(playerName, playerName).apply { filters = arrayOf(InputFilter.LengthFilter(12)) }
         fun toggle(label: String, key: String, def: Boolean = true, apply: (Boolean) -> Unit) {
             box.button("", 0x33FFFFFF, 48) {}.apply {
                 fun refresh() { text = "$label: ${if (prefs.getBoolean(key, def)) "on" else "off"}" }
@@ -689,7 +727,7 @@ class MainActivity : Activity() {
         box.button("🩺 Health & safety", 0x33FFFFFF, 48) { dlg?.dismiss(); showPseWarning { showMenu() } }
         box.button("⬆️ Check for updates · v${Updater.currentVersion(this)}", 0x33FFFFFF, 48) { checkUpdates(manual = true) }
         dlg = AlertDialog.Builder(this).setView(box)
-            .setOnDismissListener { prefs.edit().putString("name", name.text.toString().trim()).apply(); hideSystemBars() }
+            .setOnDismissListener { saveName(name.text.toString()); hideSystemBars() }
             .show()
     }
 
@@ -704,9 +742,9 @@ class MainActivity : Activity() {
         box.dialogHeader("🐾 Play with friends") { dlg?.dismiss() }
         box.label("Everyone on the same Wi-Fi (or your hotspot)", 13f, Look.MINT)
         box.label("Your name", 13f, Look.MINT, topDp = 12)
-        val name = box.input("You", prefs.getString("name", "") ?: "").apply { filters = arrayOf(InputFilter.LengthFilter(12)) }
+        val name = box.input(playerName, playerName).apply { filters = arrayOf(InputFilter.LengthFilter(12)) }
         fun go(act: () -> Unit) {
-            prefs.edit().putString("name", name.text.toString().trim()).apply()
+            saveName(name.text.toString())
             dlg?.dismiss()
             act()
         }

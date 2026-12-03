@@ -203,6 +203,16 @@ private val POISON = ByteArray(0)
 
 /** Wi-Fi LAN host: accepts players, relays their input, streams game state to them. */
 class LanHost(private val ctx: Context, private val hostName: String, private val events: Events) {
+    /** Party names must be unique (and never "You"): "Mochi", then "Mochi 2", ... */
+    private fun uniqueName(raw: String, me: Conn): String {
+        val base = raw.takeIf { it.isNotBlank() && it != "You" } ?: "Player ${me.id}"
+        val taken = conns.filter { it !== me && it.hello }.map { it.name } + hostName
+        if (base !in taken) return base
+        var k = 2
+        while ("${base.take(10)} $k" in taken) k++
+        return "${base.take(10)} $k"
+    }
+
     interface Events {
         fun onLobbyChanged()
         fun onDir(id: Int, angle: Float, boost: Boolean)
@@ -283,7 +293,7 @@ class LanHost(private val ctx: Context, private val hostName: String, private va
                 when (type) {
                     Msg.HELLO -> {
                         val ver = body.readInt()
-                        c.name = body.readUTF().take(14).ifBlank { "Player ${c.id}" }
+                        c.name = uniqueName(body.readUTF().trim().take(12), c)
                         c.char = body.readUnsignedByte()
                         if (ver != Msg.PROTOCOL_VERSION) {
                             send(c, Msg.frame(Msg.CLOSE) { it.writeUTF("Different game versions: update Pawland on both phones") })
