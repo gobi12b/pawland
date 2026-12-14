@@ -53,7 +53,7 @@ jobs:
           fetch-depth: 0 # gitleaks scans the full history
 
       - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: No credential files committed
         run: scripts/ci/check-forbidden-files.sh
@@ -101,7 +101,7 @@ jobs:
 
       - name: Upload gitleaks SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('gitleaks.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: gitleaks.sarif
           category: gitleaks
@@ -177,7 +177,7 @@ jobs:
 
       - name: Upload ktlint SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('build/ktlint.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: build/ktlint.sarif
           category: ktlint
@@ -185,7 +185,7 @@ jobs:
 
       - name: Upload detekt SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('build/detekt.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: build/detekt.sarif
           category: detekt
@@ -217,7 +217,7 @@ jobs:
 
       - name: Upload Android Lint SARIF
         if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('app/build/reports/lint-results-debug.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: app/build/reports/lint-results-debug.sarif
           category: android-lint
@@ -458,7 +458,7 @@ jobs:
           scripts/ci/sign-release.sh "dist/pawland-$LABEL.apk"
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/pawland-${{ needs.build.outputs.label }}.apk
 
